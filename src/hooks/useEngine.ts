@@ -31,7 +31,6 @@ export function useEngine(settings?: Partial<EngineSettings>) {
 
     const unsubscribe = engine.onUpdate((nextLines) => {
       pendingLines.current = nextLines
-      setAnalysing(false)
       if (throttleRef.current) return
       throttleRef.current = setTimeout(() => {
         throttleRef.current = null

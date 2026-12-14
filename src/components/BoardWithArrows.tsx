@@ -1,38 +1,20 @@
-import { useMemo, useState, useCallback, memo } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react'
+import type { DragEvent } from 'react'
 import { Chess, type Square } from 'chess.js'
+import type { BoardTheme, PieceSet } from '../lib/storage'
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
-const PIECES: Record<string, string> = {
-  K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
-  k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
-}
 
-function squareToXY(sq: string, orientation: 'white' | 'black', size: number) {
-  const file = sq.charCodeAt(0) - 97
-  const rank = Number(sq[1]) - 1
-  const col = orientation === 'white' ? file : 7 - file
-  const row = orientation === 'white' ? 7 - rank : rank
-  const cell = size / 8
-  return { x: col * cell + cell / 2, y: row * cell + cell / 2, cell }
-}
-
-function pieceMap(fen: string) {
-  const board: Record<string, string> = {}
-  const rows = fen.split(' ')[0].split('/')
-  for (let r = 0; r < 8; r++) {
-    let c = 0
-    for (const ch of rows[r]) {
-      if (/\d/.test(ch)) c += Number(ch)
-      else {
-        board[`${FILES[c]}${8 - r}`] = ch
-        c++
-      }
-    }
-  }
-  return board
+const PALETTES: Record<BoardTheme, { light: string; dark: string; highlight: string; last: string }> = {
+  green: { light: '#edf1d5', dark: '#77945b', highlight: '#f3d66b', last: '#c3d55e' },
+  brown: { light: '#f0dfc2', dark: '#ad8059', highlight: '#efcf62', last: '#d6bd70' },
+  blue: { light: '#e3edf4', dark: '#7191ad', highlight: '#f1d36a', last: '#aec9df' },
+  purple: { light: '#eee8f5', dark: '#9381ad', highlight: '#f1d36a', last: '#c9b9df' },
 }
 
 export type Arrow = { from: string; to: string; color?: string }
+
+type Promotion = { from: string; to: string; color: 'w' | 'b' }
 
 type Props = {
   fen: string
@@ -40,160 +22,309 @@ type Props = {
   size?: number
   arrows?: Arrow[]
   lastMove?: { from: string; to: string } | null
-  onMove?: (from: Square, to: Square) => boolean
+  onMove?: (from: Square, to: Square, promotion?: 'q' | 'r' | 'b' | 'n') => boolean
   interactive?: boolean
+  theme?: BoardTheme
+  pieceSet?: PieceSet
+}
+
+function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet?: PieceSet }) {
+  const white = piece === piece.toUpperCase()
+  const type = piece.toLowerCase()
+  const fill = white ? '#fffef5' : '#17212a'
+  const stroke = white ? '#34434d' : '#d6e0e5'
+  const strokeWidth = pieceSet === 'bold' ? 2.8 : pieceSet === 'minimal' ? 1.5 : 2.1
+
+  return (
+    <svg viewBox="0 0 45 45" width="88%" height="88%" aria-hidden="true" focusable="false" style={{ overflow: 'visible', pointerEvents: 'none', filter: white ? 'drop-shadow(0 2px 1px rgba(0,0,0,.42))' : 'drop-shadow(0 2px 1px rgba(0,0,0,.35))' }}>
+      <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round">
+        {type === 'k' && (
+          <>
+            <path d="M20 3h5v5h5v4h-5v4h-5v-4h-5V8h5z" />
+            <path d="M15 18h15l4 16H11z" />
+            <path d="M9 35h27v4H9z" />
+            <path d="M13 32h19" fill="none" />
+          </>
+        )}
+        {type === 'q' && (
+          <>
+            <path d="M9 10l7 7 6.5-10L29 17l7-7-3.5 16H12.5z" />
+            <circle cx="8.5" cy="8" r="2.8" />
+            <circle cx="22.5" cy="5.5" r="2.8" />
+            <circle cx="36.5" cy="8" r="2.8" />
+            <path d="M13 28h19l3 6H10z" />
+            <path d="M9 35h27v4H9z" />
+          </>
+        )}
+        {type === 'r' && (
+          <>
+            <path d="M9 6h6v6h4V6h6v6h4V6h6v13H9z" />
+            <path d="M13 19h19l2 15H11z" />
+            <path d="M9 35h27v4H9z" />
+            <path d="M15 22h15" fill="none" />
+          </>
+        )}
+        {type === 'b' && (
+          <>
+            <circle cx="22.5" cy="9" r="5.3" />
+            <path d="M20 15c-1 6-5 8-8 18h21c-3-10-7-12-8-18z" />
+            <path d="M17.5 16.5l10 10" fill="none" />
+            <path d="M9 35h27v4H9z" />
+          </>
+        )}
+        {type === 'n' && (
+          <>
+            <path d="M12 35c2-6 1-12 5-17l-2-8 9 3 8 8-3 7 3 7z" />
+            <path d="M17 17l7 3 4 5" fill="none" />
+            <path d="M17 10l6-3 5 5" fill="none" />
+            <circle cx="25.5" cy="14.2" r="1.25" fill={stroke} stroke="none" />
+            <path d="M9 35h27v4H9z" />
+          </>
+        )}
+        {type === 'p' && (
+          <>
+            <circle cx="22.5" cy="10.5" r="6.1" />
+            <path d="M18 17c0 6-4 9-7 16h23c-3-7-7-10-7-16z" />
+            <path d="M9 35h27v4H9z" />
+          </>
+        )}
+      </g>
+    </svg>
+  )
+}
+
+function squareToXY(square: string, orientation: 'white' | 'black', size: number) {
+  const file = square.charCodeAt(0) - 97
+  const rank = Number(square[1]) - 1
+  const column = orientation === 'white' ? file : 7 - file
+  const row = orientation === 'white' ? 7 - rank : rank
+  const cell = size / 8
+  return { x: column * cell + cell / 2, y: row * cell + cell / 2, cell }
+}
+
+function getPieceMap(fen: string) {
+  const board: Record<string, string> = {}
+  const placement = fen.split(' ')[0] || ''
+  const rows = placement.split('/')
+  for (let row = 0; row < 8; row++) {
+    let column = 0
+    for (const symbol of rows[row] || '') {
+      if (/\d/.test(symbol)) {
+        column += Number(symbol)
+      } else {
+        board[(FILES[column] || 'a') + String(8 - row)] = symbol
+        column += 1
+      }
+    }
+  }
+  return board
+}
+
+function pieceName(piece?: string) {
+  if (!piece) return 'empty square'
+  const names: Record<string, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' }
+  return (piece === piece.toUpperCase() ? 'white ' : 'black ') + (names[piece.toLowerCase()] || 'piece')
 }
 
 export const BoardWithArrows = memo(function BoardWithArrows({
   fen,
   orientation = 'white',
-  size = 480,
+  size = 520,
   arrows = [],
   lastMove = null,
   onMove,
   interactive = true,
+  theme = 'green',
+  pieceSet = 'classic',
 }: Props) {
   const [selected, setSelected] = useState<string | null>(null)
-  const pieces = useMemo(() => pieceMap(fen), [fen])
+  const [promotion, setPromotion] = useState<Promotion | null>(null)
+  const pieces = useMemo(() => getPieceMap(fen), [fen])
   const chess = useMemo(() => {
     try { return new Chess(fen) } catch { return new Chess() }
   }, [fen])
+  const markerId = useId().replace(/:/g, '')
+  const palette = PALETTES[theme] || PALETTES.green
+
+  useEffect(() => {
+    setSelected(null)
+    setPromotion(null)
+  }, [fen, orientation])
 
   const legalTargets = useMemo(() => {
     if (!selected) return new Set<string>()
-    return new Set(chess.moves({ square: selected as Square, verbose: true }).map((m) => m.to))
+    try {
+      return new Set(chess.moves({ square: selected as Square, verbose: true }).map((move) => move.to))
+    } catch {
+      return new Set<string>()
+    }
   }, [chess, selected])
 
-  const ranks = orientation === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8]
-  const files = orientation === 'white' ? [...FILES] : [...FILES].reverse()
-  const cell = size / 8
-
-  const clickSquare = useCallback((sq: string) => {
+  const requestMove = useCallback((from: string, to: string, promotedPiece?: 'q' | 'r' | 'b' | 'n') => {
     if (!interactive || !onMove) return
-    if (selected && legalTargets.has(sq)) {
-      onMove(selected as Square, sq as Square)
+    const movingPiece = pieces[from]
+    const reachesLastRank = movingPiece?.toLowerCase() === 'p' && (to[1] === '1' || to[1] === '8')
+    if (reachesLastRank && !promotedPiece) {
+      setPromotion({ from, to, color: movingPiece === movingPiece.toUpperCase() ? 'w' : 'b' })
+      setSelected(from)
+      return
+    }
+    const success = onMove(from as Square, to as Square, promotedPiece || 'q')
+    if (success) {
+      setSelected(null)
+      setPromotion(null)
+    }
+  }, [interactive, onMove, pieces])
+
+  const clickSquare = useCallback((square: string) => {
+    if (!interactive || !onMove || promotion) return
+    if (selected && legalTargets.has(square)) {
+      requestMove(selected, square)
+      return
+    }
+    if (selected === square) {
       setSelected(null)
       return
     }
-    const p = pieces[sq]
-    if (!p) { setSelected(null); return }
-    const white = p === p.toUpperCase()
-    if ((chess.turn() === 'w') === white) setSelected(sq)
+    const piece = pieces[square]
+    if (!piece) {
+      setSelected(null)
+      return
+    }
+    const isWhitePiece = piece === piece.toUpperCase()
+    if ((chess.turn() === 'w') === isWhitePiece) setSelected(square)
     else setSelected(null)
-  }, [interactive, onMove, selected, legalTargets, pieces, chess])
+  }, [interactive, onMove, promotion, selected, legalTargets, requestMove, pieces, chess])
+
+  const dragStart = useCallback((event: DragEvent<HTMLButtonElement>, square: string) => {
+    const piece = pieces[square]
+    const belongsToTurn = piece && ((chess.turn() === 'w') === (piece === piece.toUpperCase()))
+    if (!interactive || !belongsToTurn || promotion) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', square)
+    setSelected(square)
+  }, [pieces, chess, interactive, promotion])
+
+  const dropSquare = useCallback((event: DragEvent<HTMLButtonElement>, square: string) => {
+    event.preventDefault()
+    if (!interactive || promotion) return
+    const from = event.dataTransfer.getData('text/plain') || selected
+    if (!from || from === square) return
+    const legal = chess.moves({ square: from as Square, verbose: true }).some((move) => move.to === square)
+    if (legal) requestMove(from, square)
+  }, [interactive, promotion, selected, chess, requestMove])
+
+  const ranks = orientation === 'white' ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8]
+  const files = orientation === 'white' ? [...FILES] : [...FILES].reverse()
 
   return (
     <div
-      className="relative select-none rounded-xl overflow-hidden"
-      style={{ width: size, height: size, boxShadow: '0 16px 48px rgba(0,0,0,0.5)' }}
+      className="cga-board-surface"
+      style={{ width: size, maxWidth: '100%', aspectRatio: '1 / 1', boxShadow: '0 24px 64px rgba(0,0,0,.42)' }}
+      aria-label="Interactive chessboard"
     >
-      <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
-        {ranks.map((rank) =>
-          files.map((file, fileIdx) => {
-            const sq = `${file}${rank}`
-            const dark = (fileIdx + rank) % 2 === 0
-            const p = pieces[sq]
-            const isWhitePiece = p && p === p.toUpperCase()
-            const isLast = lastMove && (lastMove.from === sq || lastMove.to === sq)
-            const isSel = selected === sq
-            return (
-              <button
-                key={sq}
-                type="button"
-                onClick={() => clickSquare(sq)}
-                className="relative flex items-center justify-center p-0 border-0"
-                style={{
-                  width: cell,
-                  height: cell,
-                  background: isSel
-                    ? '#f6c945'
-                    : isLast
-                      ? dark ? '#baca44' : '#f6f669'
-                      : dark
-                        ? 'var(--board-dark)'
-                        : 'var(--board-light)',
-                  cursor: interactive ? 'pointer' : 'default',
-                  fontSize: cell * 0.72,
-                  lineHeight: 1,
-                  color: isWhitePiece ? '#fafafa' : '#111',
-                  textShadow: isWhitePiece
-                    ? '0 1px 0 #333, 0 2px 3px rgba(0,0,0,0.45)'
-                    : '0 1px 0 rgba(255,255,255,0.15)',
-                  WebkitTextStroke: isWhitePiece ? '0.5px #222' : '0.3px #000',
-                }}
-                aria-label={sq}
-              >
-                {legalTargets.has(sq) && !p && (
-                  <span
-                    className="absolute rounded-full"
-                    style={{ width: cell * 0.3, height: cell * 0.3, background: 'rgba(0,0,0,0.28)' }}
-                  />
-                )}
-                {legalTargets.has(sq) && p && (
-                  <span
-                    className="absolute inset-[3px] rounded-sm"
-                    style={{ boxShadow: 'inset 0 0 0 3px rgba(0,0,0,0.35)' }}
-                  />
-                )}
-                {p ? PIECES[p] : null}
-                {fileIdx === 0 && (
-                  <span
-                    className="absolute left-0.5 top-0.5 text-[10px] font-bold leading-none"
-                    style={{ color: dark ? 'var(--board-light)' : 'var(--board-dark)', opacity: 0.85 }}
-                  >
-                    {rank}
-                  </span>
-                )}
-                {rank === ranks[ranks.length - 1] && (
-                  <span
-                    className="absolute right-0.5 bottom-0.5 text-[10px] font-bold leading-none"
-                    style={{ color: dark ? 'var(--board-light)' : 'var(--board-dark)', opacity: 0.85 }}
-                  >
-                    {file}
-                  </span>
-                )}
-              </button>
-            )
-          }),
-        )}
+      <div className="cga-board-grid" style={{ gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gridTemplateRows: 'repeat(8, minmax(0, 1fr))' }}>
+        {ranks.map((rank) => files.map((file, fileIndex) => {
+          const square = file + String(rank)
+          const piece = pieces[square]
+          const dark = (fileIndex + (8 - rank)) % 2 === 1
+          const isLastMove = !!lastMove && (lastMove.from === square || lastMove.to === square)
+          const isSelected = selected === square
+          const isLegalTarget = legalTargets.has(square)
+
+          return (
+            <button
+              key={square}
+              type="button"
+              className="cga-square"
+              onClick={() => clickSquare(square)}
+              onDragStart={(event) => dragStart(event, square)}
+              onDragOver={(event) => { if (interactive && selected) event.preventDefault() }}
+              onDrop={(event) => dropSquare(event, square)}
+              draggable={!!piece && interactive && !promotion}
+              aria-label={square + ', ' + pieceName(piece)}
+              aria-pressed={isSelected}
+              title={square + (piece ? ' · ' + pieceName(piece) : '')}
+              style={{
+                background: isSelected ? palette.highlight : isLastMove ? palette.last : dark ? palette.dark : palette.light,
+                cursor: interactive ? 'pointer' : 'default',
+                outline: isSelected ? '3px solid rgba(255,255,255,.65)' : 'none',
+                outlineOffset: '-3px',
+                zIndex: isSelected ? 1 : 0,
+              }}
+            >
+              {isLegalTarget && !piece && <span className="cga-legal-dot" />}
+              {isLegalTarget && !!piece && <span className="cga-legal-capture" />}
+              {piece && <PieceArtwork piece={piece} pieceSet={pieceSet} />}
+              {fileIndex === 0 && (
+                <span className="cga-coordinate cga-rank" style={{ color: dark ? palette.light : palette.dark }}>{rank}</span>
+              )}
+              {rank === ranks[ranks.length - 1] && (
+                <span className="cga-coordinate cga-file" style={{ color: dark ? palette.light : palette.dark }}>{file}</span>
+              )}
+            </button>
+          )
+        }))}
       </div>
-      <svg className="pointer-events-none absolute inset-0" width={size} height={size}>
+
+      <svg className="cga-arrow-layer" width={size} height={size} viewBox={'0 0 ' + size + ' ' + size} aria-hidden="true">
         <defs>
-          <marker id="cga-ah" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto">
-            <path d="M0,0 L5,2.5 L0,5 Z" fill="#22c55e" />
+          <marker id={markerId + '-primary'} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+            <path d="M0,0 L7,3.5 L0,7 Z" fill="#a8e36b" />
           </marker>
-          <marker id="cga-ah2" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto">
-            <path d="M0,0 L5,2.5 L0,5 Z" fill="#38bdf8" />
+          <marker id={markerId + '-secondary'} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+            <path d="M0,0 L7,3.5 L0,7 Z" fill="#67c7e8" />
           </marker>
         </defs>
-        {arrows.map((a, i) => {
-          if (!a.from || !a.to || a.from.length < 2 || a.to.length < 2) return null
-          const from = squareToXY(a.from, orientation, size)
-          const to = squareToXY(a.to, orientation, size)
+        {arrows.map((arrow, index) => {
+          if (!arrow.from || !arrow.to || arrow.from.length < 2 || arrow.to.length < 2) return null
+          const from = squareToXY(arrow.from, orientation, size)
+          const to = squareToXY(arrow.to, orientation, size)
           const dx = to.x - from.x
           const dy = to.y - from.y
-          const len = Math.hypot(dx, dy) || 1
-          const trim = cell * 0.3
-          const x2 = to.x - (dx / len) * trim
-          const y2 = to.y - (dy / len) * trim
-          const x1 = from.x + (dx / len) * (cell * 0.2)
-          const y1 = from.y + (dy / len) * (cell * 0.2)
+          const length = Math.hypot(dx, dy) || 1
+          const trim = from.cell * 0.31
           return (
             <line
-              key={`${a.from}${a.to}${i}`}
-              x1={x1}
-              y1={y1}
-              x2={x2}
-              y2={y2}
-              stroke={a.color || '#22c55e'}
-              strokeWidth={Math.max(5, cell * 0.11)}
+              key={arrow.from + arrow.to + index}
+              x1={from.x + (dx / length) * from.cell * 0.16}
+              y1={from.y + (dy / length) * from.cell * 0.16}
+              x2={to.x - (dx / length) * trim}
+              y2={to.y - (dy / length) * trim}
+              stroke={arrow.color || (index === 0 ? '#a8e36b' : '#67c7e8')}
+              strokeWidth={Math.max(4, from.cell * 0.105)}
               strokeLinecap="round"
-              markerEnd={i === 0 ? 'url(#cga-ah)' : 'url(#cga-ah2)'}
-              opacity={0.9}
+              markerEnd={'url(#' + markerId + (index === 0 ? '-primary)' : '-secondary)')}
+              opacity="0.9"
             />
           )
         })}
       </svg>
+
+      {promotion && (
+        <div className="cga-promotion-backdrop" role="dialog" aria-label="Choose promotion piece">
+          <div className="cga-promotion-panel">
+            <div className="cga-promotion-title">Promote pawn</div>
+            <div className="cga-promotion-options">
+              {(['q', 'r', 'b', 'n'] as const).map((choice) => (
+                <button
+                  key={choice}
+                  type="button"
+                  className="cga-promotion-choice"
+                  onClick={() => requestMove(promotion.from, promotion.to, choice)}
+                  aria-label={'Promote to ' + ({ q: 'queen', r: 'rook', b: 'bishop', n: 'knight' }[choice])}
+                >
+                  <PieceArtwork piece={promotion.color === 'w' ? choice.toUpperCase() : choice} pieceSet={pieceSet} />
+                </button>
+              ))}
+            </div>
+            <button type="button" className="cga-promotion-cancel" onClick={() => { setPromotion(null); setSelected(null) }}>Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 })

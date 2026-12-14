@@ -212,12 +212,12 @@ export default function App() {
         signal: controller.signal,
         body: JSON.stringify({
           question,
-          fen,
+          fen: currentMove?.fenBefore || fen,
           selectedMove: currentMove?.san || (cursor > 0 ? moveSans[cursor - 1] : ''),
           color: currentMove?.color || chess.turn(),
           classification: currentMove?.classification || '',
-          evaluation: evalCp,
-          engineLine: lines[0]?.pv?.slice(0, 6) || [],
+          evaluation: currentMove?.evalBefore ?? evalCp,
+          engineLine: currentMove?.pv?.slice(0, 6) || lines[0]?.pv?.slice(0, 6) || [],
           recentMoves,
         }),
       })

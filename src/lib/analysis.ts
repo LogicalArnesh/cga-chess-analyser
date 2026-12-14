@@ -64,67 +64,69 @@ export async function analyseGame(
     ? []
     : await engine.analysePosition(replay.fen(), depth, moveTime)
 
-  for (let index = 0; index < history.length; index++) {
-    const played = history[index]
-    const color = replay.turn() as 'w' | 'b'
-    const best = linesBefore.find((line) => line.multipv === 1) || linesBefore[0]
-    const second = linesBefore.find((line) => line.multipv === 2)
-    const evalBefore = best ? scoreToCp(best.score) : 0
-    const bestUci = best?.pv[0] || ''
-
-    const move = replay.move({
-      from: played.from,
-      to: played.to,
-      promotion: played.promotion || 'q',
-    })
-    if (!move) throw new Error('Could not replay move ' + (index + 1) + ' (' + played.san + ').')
-
-    const fenAfter = replay.fen()
-    const afterSide = replay.turn() as 'w' | 'b'
-    const linesAfter = replay.isGameOver()
-      ? []
-      : await engine.analysePosition(fenAfter, depth, moveTime)
-    const afterBest = linesAfter.find((line) => line.multipv === 1) || linesAfter[0]
-    let evalAfterRaw = afterBest ? scoreToCp(afterBest.score) : 0
-    if (replay.isCheckmate()) evalAfterRaw = -10000
-
-    const whiteBefore = color === 'w' ? evalBefore : -evalBefore
-    const whiteAfter = afterSide === 'w' ? evalAfterRaw : -evalAfterRaw
-    const playedUci = played.from + played.to + (played.promotion || '')
-    const playedIsBest = !!bestUci && playedUci === bestUci
-    // Missing MultiPV output is not proof that a move was the only legal candidate.
-    const onlyMove = !!best && !!second
-      && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200
-    const playerLoss = Math.max(0, color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore)
-    const isSharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
-
-    moves.push({
-      moveNumber: Math.floor(index / 2) + 1,
-      color,
-      san: played.san,
-      uci: playedUci,
-      fenBefore: move.before,
-      fenAfter,
-      bestMove: bestUci,
-      evalBefore: Math.round(whiteBefore),
-      evalAfter: Math.round(whiteAfter),
-      evalChange: Math.round(whiteAfter - whiteBefore),
-      classification: index < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, onlyMove, isSharp),
-      depth: best?.depth || depth,
-      pv: best?.pv,
-      isCheck: !!played.san.includes('+'),
-      isCheckmate: !!played.san.includes('#'),
-      isCapture: !!played.captured,
-      isCastle: played.san === 'O-O' || played.san === 'O-O-O',
-      isPromotion: !!played.promotion,
-    })
-
-    options.onProgress?.(index + 1, history.length)
-    linesBefore = linesAfter
+  try {
+    for (let index = 0; index < history.length; index++) {
+      const played = history[index]
+      const color = replay.turn() as 'w' | 'b'
+      const best = linesBefore.find((line) => line.multipv === 1) || linesBefore[0]
+      const second = linesBefore.find((line) => line.multipv === 2)
+      const evalBefore = best ? scoreToCp(best.score) : 0
+      const bestUci = best?.pv[0] || ''
+  
+      const move = replay.move({
+        from: played.from,
+        to: played.to,
+        promotion: played.promotion || 'q',
+      })
+      if (!move) throw new Error('Could not replay move ' + (index + 1) + ' (' + played.san + ').')
+  
+      const fenAfter = replay.fen()
+      const afterSide = replay.turn() as 'w' | 'b'
+      const linesAfter = replay.isGameOver()
+        ? []
+        : await engine.analysePosition(fenAfter, depth, moveTime)
+      const afterBest = linesAfter.find((line) => line.multipv === 1) || linesAfter[0]
+      let evalAfterRaw = afterBest ? scoreToCp(afterBest.score) : 0
+      if (replay.isCheckmate()) evalAfterRaw = -10000
+  
+      const whiteBefore = color === 'w' ? evalBefore : -evalBefore
+      const whiteAfter = afterSide === 'w' ? evalAfterRaw : -evalAfterRaw
+      const playedUci = played.from + played.to + (played.promotion || '')
+      const playedIsBest = !!bestUci && playedUci === bestUci
+      // Missing MultiPV output is not proof that a move was the only legal candidate.
+      const onlyMove = !!best && !!second
+        && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200
+      const playerLoss = Math.max(0, color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore)
+      const isSharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
+  
+      moves.push({
+        moveNumber: Math.floor(index / 2) + 1,
+        color,
+        san: played.san,
+        uci: playedUci,
+        fenBefore: move.before,
+        fenAfter,
+        bestMove: bestUci,
+        evalBefore: Math.round(whiteBefore),
+        evalAfter: Math.round(whiteAfter),
+        evalChange: Math.round(whiteAfter - whiteBefore),
+        classification: index < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, onlyMove, isSharp),
+        depth: best?.depth || depth,
+        pv: best?.pv,
+        isCheck: !!played.san.includes('+'),
+        isCheckmate: !!played.san.includes('#'),
+        isCapture: !!played.captured,
+        isCastle: played.san === 'O-O' || played.san === 'O-O-O',
+        isPromotion: !!played.promotion,
+      })
+  
+      options.onProgress?.(index + 1, history.length)
+      linesBefore = linesAfter
+    }
+  } finally {
+    // Restore the user's live-analysis settings even when a search fails.
+    engine.applySettings({ depth, multipv: requestedMultiPv })
   }
-
-  // Restore the live-analysis line count selected in settings.
-  engine.applySettings({ depth, multipv: requestedMultiPv })
 
   const stats = { white: emptyStats(), black: emptyStats() }
   const losses = { white: [] as number[], black: [] as number[] }

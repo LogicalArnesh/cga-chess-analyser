@@ -1,10 +1,13 @@
 import type { EngineLine, EngineSettings } from '../types/chess'
 
-type ActiveSearch = {
+type SearchStopHook = {
+  onDone?: () => void
+}
+
+type ActiveSearch = SearchStopHook & {
   resolve: (lines: EngineLine[]) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
-  onDone?: () => void
 }
 
 export class StockfishEngine {
@@ -14,6 +17,9 @@ export class StockfishEngine {
   private listeners: Set<(lines: EngineLine[]) => void> = new Set()
   private currentLines: EngineLine[] = []
   private activeSearch: ActiveSearch | null = null
+  private infiniteSearch: SearchStopHook | null = null
+  private stopping: Promise<void> | null = null
+  private infiniteRequest = 0
   private ignoredBestmoves = 0
   private settings: EngineSettings = {
     depth: 12,
@@ -70,12 +76,20 @@ export class StockfishEngine {
         this.ignoredBestmoves -= 1
         return
       }
-      const task = this.activeSearch
-      if (task) {
-        clearTimeout(task.timer)
+
+      const finiteTask = this.activeSearch
+      if (finiteTask) {
+        clearTimeout(finiteTask.timer)
         this.activeSearch = null
-        task.resolve([...this.currentLines])
-        task.onDone?.()
+        finiteTask.resolve([...this.currentLines])
+        finiteTask.onDone?.()
+        return
+      }
+
+      const infiniteTask = this.infiniteSearch
+      if (infiniteTask) {
+        this.infiniteSearch = null
+        infiniteTask.onDone?.()
       }
       return
     }
@@ -137,28 +151,39 @@ export class StockfishEngine {
     })
   }
 
-  private async stopActiveSearch(): Promise<void> {
-    const task = this.activeSearch
+  private stopActiveSearch(): Promise<void> {
+    if (this.stopping) return this.stopping
+
+    const finiteTask = this.activeSearch
+    const infiniteTask = this.infiniteSearch
+    const task = finiteTask || infiniteTask
     if (!task) {
       this.send('stop')
-      return
+      return Promise.resolve()
     }
 
-    await new Promise<void>((resolve) => {
-      const fallback = setTimeout(() => {
-        if (this.activeSearch === task) {
-          this.activeSearch = null
-          this.ignoredBestmoves += 1
-        }
-        resolve()
-      }, 1800)
-
-      task.onDone = () => {
+    this.stopping = new Promise<void>((resolve) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
         clearTimeout(fallback)
         resolve()
       }
+      const fallback = setTimeout(() => {
+        if (finiteTask && this.activeSearch === finiteTask) this.activeSearch = null
+        if (infiniteTask && this.infiniteSearch === infiniteTask) this.infiniteSearch = null
+        this.ignoredBestmoves += 1
+        finish()
+      }, 2500)
+
+      task.onDone = finish
       this.send('stop')
+    }).finally(() => {
+      this.stopping = null
     })
+
+    return this.stopping
   }
 
   applySettings(settings?: Partial<EngineSettings>) {
@@ -173,6 +198,7 @@ export class StockfishEngine {
 
   async analysePosition(fen: string, depth?: number): Promise<EngineLine[]> {
     if (!this.ready) await this.init()
+    this.infiniteRequest += 1
     await this.stopActiveSearch()
     this.currentLines = []
     const targetDepth = Math.max(6, Math.min(24, Math.floor(depth ?? this.settings.depth)))
@@ -198,16 +224,19 @@ export class StockfishEngine {
 
   startInfinite(fen: string) {
     if (!this.ready) return
+    const request = ++this.infiniteRequest
     void this.stopActiveSearch().then(() => {
-      if (!this.ready) return
+      if (!this.ready || request !== this.infiniteRequest) return
       this.currentLines = []
+      this.infiniteSearch = {}
       this.send('position fen ' + fen)
       this.send('go infinite')
     })
   }
 
   stop() {
-    this.send('stop')
+    this.infiniteRequest += 1
+    void this.stopActiveSearch()
   }
 
   onUpdate(callback: (lines: EngineLine[]) => void) {

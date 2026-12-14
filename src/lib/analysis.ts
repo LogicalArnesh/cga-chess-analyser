@@ -34,7 +34,7 @@ function winPercent(cp: number) {
 
 export async function analyseGame(
   pgn: string,
-  options: { depth?: number; onProgress?: (current: number, total: number) => void } = {},
+  options: { depth?: number; multipv?: number; onProgress?: (current: number, total: number) => void } = {},
 ): Promise<GameAnalysis> {
   const depth = options.depth ?? 12
   const chess = new Chess()
@@ -46,7 +46,7 @@ export async function analyseGame(
   const startFen = headers.FEN || START_FEN
   const engine = getEngine()
   await engine.init()
-  engine.applySettings({ depth, multipv: 2 })
+  engine.applySettings({ depth, multipv: options.multipv ?? 2 })
 
   const replay = new Chess(startFen)
   const moves: AnalyzedMove[] = []
@@ -104,8 +104,6 @@ export async function analyseGame(
     })
 
     options.onProgress?.(index + 1, history.length)
-    // The next move starts from this exact position. Reuse its evaluation instead
-    // of analysing the same FEN twice; this nearly halves full-game engine work.
     linesBefore = linesAfter
   }
 

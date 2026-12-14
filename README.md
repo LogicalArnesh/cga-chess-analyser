@@ -9,7 +9,7 @@ A responsive chess analysis workspace built by **Arnesh**. CGA combines a clear,
 - **Local Stockfish 19 analysis:** single-threaded lite WebAssembly engine in a Web Worker. The engine assets are bundled with the app; no external engine CDN is required at runtime.
 - **Candidate lines:** configurable MultiPV lines, live evaluation, depth display, and best-move arrows.
 - **Game analysis:** import a PGN by pasting it or selecting a .pgn file; review every move with accuracy, average centipawn loss, and move classifications.
-- **Save and revisit:** save ordinary board sessions and analysed games to the browser's local game library; reopen or delete saved games.
+- **Save and revisit:** save ordinary board sessions and analysed games to the browser's local game library; reopen or delete saved games. Saving from a move-review screen preserves the complete analysed game.
 - **Exports:** download the current game as PGN, current position as FEN, game data as JSON, or an analysed report as PDF / annotated PGN.
 - **Appearance settings:** tournament green, classic brown, ocean blue, and violet boards; classic, bold, and minimal piece outlines.
 - **Responsive layout:** desktop three-column workspace with an adaptive tablet and phone layout.

@@ -31,13 +31,34 @@ type Props = {
 function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet?: PieceSet }) {
   const white = piece === piece.toUpperCase()
   const type = piece.toLowerCase()
-  const fill = white ? '#fffef5' : '#17212a'
-  const stroke = white ? '#34434d' : '#d6e0e5'
-  const strokeWidth = pieceSet === 'bold' ? 2.8 : pieceSet === 'minimal' ? 1.5 : 2.1
+  // Strong silhouette contrast is intentional: white pieces must remain distinct on pale squares.
+  const fill = white ? '#ffffff' : '#17201a'
+  const stroke = white ? '#17231b' : '#f1f3e8'
+  const strokeWidth = pieceSet === 'bold' ? (white ? 4.2 : 3.5) : pieceSet === 'minimal' ? (white ? 2.9 : 2.4) : (white ? 3.5 : 2.9)
 
   return (
-    <svg viewBox="0 0 45 45" width="88%" height="88%" aria-hidden="true" focusable="false" style={{ overflow: 'visible', pointerEvents: 'none', filter: white ? 'drop-shadow(0 2px 1px rgba(0,0,0,.42))' : 'drop-shadow(0 2px 1px rgba(0,0,0,.35))' }}>
-      <g fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round">
+    <svg
+      viewBox="0 0 45 45"
+      width="93%"
+      height="93%"
+      aria-hidden="true"
+      focusable="false"
+      style={{
+        overflow: 'visible',
+        pointerEvents: 'none',
+        filter: white
+          ? 'drop-shadow(0 2px 2px rgba(0,0,0,.72))'
+          : 'drop-shadow(0 2px 2px rgba(0,0,0,.58))',
+      }}
+    >
+      <g
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        style={{ paintOrder: 'stroke fill' }}
+      >
         {type === 'k' && (
           <>
             <path d="M20 3h5v5h5v4h-5v4h-5v-4h-5V8h5z" />

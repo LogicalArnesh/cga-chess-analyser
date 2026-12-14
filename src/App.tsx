@@ -156,7 +156,6 @@ export default function App() {
   function goToMove(idx: number) {
     if (!analysis) return
     setReviewIdx(idx)
-    const fenAt = idx < 0 ? START : analysis.moves[idx]?.fenAfter || START
     setHistory((h) => {
       const base = [START]
       for (let i = 0; i <= idx && i < analysis.moves.length; i++) base.push(analysis.moves[i].fenAfter)
@@ -234,8 +233,8 @@ export default function App() {
                 <div>Black: <strong>{analysis.accuracy.black}%</strong> · CPL {analysis.averageCentipawnLoss.black}</div>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
-                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => downloadPgn(analysis.pgn, 'cga-game.pgn')}>PGN</button>
-                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => downloadJson(analysis, 'cga-analysis.json')}>JSON</button>
+                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => analysis && downloadPgn(analysis, true)}>PGN</button>
+                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => analysis && downloadJson(analysis)}>JSON</button>
                 <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => downloadPdf(analysis)}>PDF</button>
               </div>
             </div>

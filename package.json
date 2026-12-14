@@ -1,19 +1,21 @@
 {
   "name": "cga-chess-analyser",
   "private": false,
-  "version": "1.2.0",
+  "version": "2.0.0",
   "type": "module",
-  "description": "CGA Chess Game Analyser",
+  "description": "CGA Chess Studio — professional chess analysis and game archive",
   "license": "MIT",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "postinstall": "node scripts/copy-stockfish.mjs"
   },
   "dependencies": {
     "chess.js": "^1.0.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "stockfish": "19.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -38,13 +38,7 @@ function safeFileName(value: string) {
   return value.trim().replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || 'CGA-game'
 }
 
-function buildPgn(
-  sans: string[],
-  white: string,
-  black: string,
-  result: string,
-  startFen: string,
-) {
+function buildPgn(sans: string[], white: string, black: string, result: string, startFen: string) {
   const game = new Chess(startFen)
   const today = new Date().toISOString().slice(0, 10).replace(/-/g, '.')
   const headers = [
@@ -68,10 +62,11 @@ export default function App() {
     try { return loadSettings() } catch { return defaultSettings }
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const { ready, error: engineError, lines, analysing, startInfinite, stop } = useEngine({
-    depth: settings.engineDepth,
-    multipv: settings.multipv,
-  })
+  const engineSettings = useMemo(
+    () => ({ depth: settings.engineDepth, multipv: settings.multipv }),
+    [settings.engineDepth, settings.multipv],
+  )
+  const { ready, error: engineError, lines, analysing, startInfinite, stop } = useEngine(engineSettings)
 
   const [history, setHistory] = useState<string[]>([START])
   const [moveSans, setMoveSans] = useState<string[]>([])
@@ -371,8 +366,6 @@ export default function App() {
   function persistSettings(next: AppSettings) {
     setSettings(next)
     try { saveSettings(next) } catch { showToast('Settings could not be stored in this browser.') }
-    setWhiteName(next.whiteName || 'White')
-    setBlackName(next.blackName || 'Black')
   }
 
   async function importFile(file?: File) {
@@ -402,11 +395,16 @@ export default function App() {
     try {
       const result = await analyseGame(pgn, {
         depth: settings.engineDepth,
+        multipv: settings.multipv,
         onProgress: (current, total) => setProgress({ current, total }),
       })
-      result.white = whiteName || result.white
-      result.black = blackName || result.black
+      const whiteOverride = whiteName.trim()
+      const blackOverride = blackName.trim()
+      result.white = whiteOverride && whiteOverride !== 'White' ? whiteOverride : result.white
+      result.black = blackOverride && blackOverride !== 'Black' ? blackOverride : result.black
       result.title = result.white + ' vs ' + result.black
+      setWhiteName(result.white)
+      setBlackName(result.black)
 
       const base = result.moves[0]?.fenBefore || START
       setStartFen(base)
@@ -497,8 +495,8 @@ export default function App() {
               <input className="cga-field" value={blackName} onChange={(event) => setBlackName(event.target.value)} placeholder="Black" maxLength={32} />
             </label>
             <div className="cga-player-meta">
-              <span><i className="cga-player-dot cga-player-white" /> White to move</span>
-              <span><i className="cga-player-dot cga-player-black" /> {chess.turn() === 'w' ? 'White' : 'Black'} active</span>
+              <span><i className="cga-player-dot cga-player-white" /> White pieces</span>
+              <span><i className="cga-player-dot cga-player-black" /> {chess.turn() === 'w' ? 'White' : 'Black'} to move</span>
             </div>
           </section>
 
@@ -615,7 +613,7 @@ export default function App() {
             </div>
 
             <div className="cga-current-player-row">
-              <div className="cga-avatar cga-avatar-light">W</div>
+              <div className="cga-avatar cga-avatar-light">{orientation === 'white' ? 'W' : 'B'}</div>
               <div className="cga-player-label">
                 <strong>{orientation === 'white' ? whiteName : blackName}</strong>
                 <small>{orientation === 'white' ? 'WHITE' : 'BLACK'} · TO MOVE: {chess.turn() === 'w' ? 'WHITE' : 'BLACK'}</small>

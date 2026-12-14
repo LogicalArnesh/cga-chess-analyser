@@ -1,33 +1,49 @@
-# CGA — Chess Game Analyser
+# CGA Chess Studio
 
-Stockfish analysis for phone and desktop: live **green best-move arrows**, accuracy, classifications, player names, and PDF/PGN/JSON export.
+A responsive chess analysis workspace built by **Arnesh**. CGA combines a clear, touch-friendly chessboard with local Stockfish analysis, move review, and a personal game archive.
 
-## Features
+## Highlights
 
-- Live Stockfish MultiPV with **SVG arrows** on the board
-- Drag/tap pieces or type SAN/UCI (`e4`, `Nf3`, `e2e4`)
-- Full-game PGN analysis (Chess.com paste/upload)
-- Accuracy %, average CPL, brilliant / great / blunder counts
-- Player names (White / Black) saved for reports
-- Download **PGN**, **JSON**, and **PDF** report
-- Undo/Redo history so positions do not snap back
-- Optional AI API key field (stored only in your browser)
-- Data stored in **localStorage** (no server database required)
+- **Readable chessboard:** crisp SVG chess pieces, high-contrast board themes, legal-move hints, last-move highlights, coordinate labels, and engine arrows.
+- **Natural board controls:** click/tap or drag pieces, choose a promotion piece, flip the board, undo, redo, and enter moves in SAN or UCI notation.
+- **Local Stockfish 19 analysis:** single-threaded lite WebAssembly engine in a Web Worker. The engine assets are bundled with the app; no external engine CDN is required at runtime.
+- **Candidate lines:** configurable MultiPV lines, live evaluation, depth display, and best-move arrows.
+- **Game analysis:** import a PGN by pasting it or selecting a .pgn file; review every move with accuracy, average centipawn loss, and move classifications.
+- **Save and revisit:** save ordinary board sessions and analysed games to the browser's local game library; reopen or delete saved games.
+- **Exports:** download the current game as PGN, current position as FEN, game data as JSON, or an analysed report as PDF / annotated PGN.
+- **Appearance settings:** tournament green, classic brown, ocean blue, and violet boards; classic, bold, and minimal piece outlines.
+- **Responsive layout:** desktop three-column workspace with an adaptive tablet and phone layout.
 
-## Run
+## Run locally
 
-```bash
+Use Node.js 20 or later.
+
+~~~bash
 npm install
 npm run dev
-```
+~~~
 
-## Build
+The postinstall script copies the Stockfish 19 lite single-threaded JavaScript and WebAssembly files from the installed package into public/. Vite serves and builds those files with the app.
 
-```bash
+## Production build
+
+~~~bash
 npm run build
 npm run preview
-```
+~~~
 
-## License
+The build script runs the TypeScript project build before Vite creates the production bundle.
 
-MIT
+## Saved data and privacy
+
+Saved games, saved analyses, and preferences are stored in this browser using localStorage. They are not synced to a server or automatically shared between devices. Export PGN / JSON / PDF files to keep a separate copy. Clearing this browser's site data can remove locally saved games.
+
+## Engine notes
+
+CGA uses the stockfish npm package, version 19.0.2, and copies the stockfish-19-lite-single build into the public assets folder. The lite build is intentionally much smaller and easier to deploy than the full engine; its evaluation strength is lower than the full Stockfish build. The single-threaded engine does not require cross-origin isolation headers.
+
+The Stockfish engine is a separate third-party component under **GPL-3.0**. Its licence and attribution are documented in THIRD_PARTY_NOTICES.md. The CGA application code remains under the repository's MIT licence.
+
+## Credits
+
+**CGA Chess Studio — Developed by Arnesh.**

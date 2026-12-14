@@ -20,7 +20,8 @@ import { downloadJson, downloadPgn } from './lib/pgn'
 import { downloadPdf } from './lib/pdf-report'
 import type { AnalyzedMove, EngineLine, GameAnalysis, SavedGame } from './types/chess'
 import { uid } from './lib/id'
-import { CLASSIFICATION_COLORS, CLASSIFICATION_LABELS } from './types/chess'
+import { CLASSIFICATION_LABELS, type MoveClassification } from './types/chess'
+import { ClassificationBadge } from './components/ClassificationBadge'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const SAMPLE = '[Event "CGA Training Game"]\n[White "Player One"]\n[Black "Player Two"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0'
@@ -99,6 +100,10 @@ export default function App() {
   const [gameId, setGameId] = useState(() => uid())
   const [showArrows, setShowArrows] = useState(true)
   const [toast, setToast] = useState('')
+  const [aiQuestion, setAiQuestion] = useState('Explain the current position and suggest a practical plan.')
+  const [aiAnswer, setAiAnswer] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -182,6 +187,54 @@ export default function App() {
     setToast(message)
     window.setTimeout(() => setToast(''), 2600)
   }, [])
+
+  async function askCoach(preset?: string) {
+    const question = (preset ?? aiQuestion).trim()
+    if (!question) {
+      setAiError('Enter a question for the coach first.')
+      return
+    }
+
+    setAiBusy(true)
+    setAiError('')
+    setAiAnswer('')
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 15000)
+
+    const recentMoves = analysis && reviewIdx >= 0
+      ? analysis.moves.slice(Math.max(0, reviewIdx - 7), reviewIdx + 1).map((move) => move.san)
+      : moveSans.slice(Math.max(0, cursor - 12), cursor)
+
+    try {
+      const response = await fetch('/api/chess-coach', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          question,
+          fen: currentMove?.fenBefore || fen,
+          selectedMove: currentMove?.san || (cursor > 0 ? moveSans[cursor - 1] : ''),
+          color: currentMove?.color || chess.turn(),
+          classification: currentMove?.classification || '',
+          evaluation: currentMove?.evalBefore ?? evalCp,
+          engineLine: currentMove?.pv?.slice(0, 6) || lines[0]?.pv?.slice(0, 6) || [],
+          recentMoves,
+        }),
+      })
+      const payload = await response.json().catch(() => ({})) as { text?: string; error?: string }
+      if (!response.ok) throw new Error(payload.error || 'The AI coach request failed.')
+      if (!payload.text) throw new Error('The AI coach returned an empty response.')
+      setAiAnswer(payload.text)
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : 'The AI coach could not answer.'
+      setAiError(message.includes('abort')
+        ? 'The AI coach took too long. Please try again.'
+        : message)
+    } finally {
+      window.clearTimeout(timeout)
+      setAiBusy(false)
+    }
+  }
 
   function applyFen(nextFen: string, sanMove: string) {
     setHistory((previous) => [...previous.slice(0, cursor + 1), nextFen])
@@ -676,9 +729,9 @@ export default function App() {
                 </div>
               </div>
               <div className="cga-classification-summary">
-                {(['brilliant', 'great', 'best', 'inaccuracy', 'mistake', 'blunder'] as const).map((key) => (
+                {(Object.keys(CLASSIFICATION_LABELS) as MoveClassification[]).map((key) => (
                   <div key={key} className="cga-classification-chip">
-                    <i style={{ background: CLASSIFICATION_COLORS[key] }} />
+                    <ClassificationBadge classification={key} compact />
                     <strong>{analysis.stats.white[key] + analysis.stats.black[key]}</strong>
                     <span>{CLASSIFICATION_LABELS[key]}</span>
                   </div>
@@ -732,6 +785,40 @@ export default function App() {
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>
 
+          <section className="cga-panel cga-ai-panel">
+            <div className="cga-panel-heading">
+              <span>AI CHESS COACH</span>
+              <span className="cga-panel-kicker">LANGUAGE MODEL</span>
+            </div>
+            <p className="cga-ai-intro">Ask why a move worked, what you missed, or how to build a plan from this position.</p>
+            <textarea
+              className="cga-field cga-ai-input"
+              value={aiQuestion}
+              onChange={(event) => setAiQuestion(event.target.value.slice(0, 500))}
+              placeholder="Ask about this position or move…"
+              maxLength={500}
+              rows={3}
+              aria-label="Question for the AI chess coach"
+            />
+            <div className="cga-ai-actions">
+              <button className="cga-button cga-button-primary" type="button" onClick={() => void askCoach()} disabled={aiBusy}>
+                {aiBusy ? 'Thinking…' : 'Ask AI coach'}
+              </button>
+              <button className="cga-button" type="button" onClick={() => void askCoach('Explain the current position and give me a simple plan for both sides.')} disabled={aiBusy}>
+                Explain position
+              </button>
+            </div>
+            {aiBusy && <div className="cga-ai-thinking" role="status">The coach is reviewing the position…</div>}
+            {aiError && <div className="cga-inline-error" role="alert">{aiError}</div>}
+            {aiAnswer && (
+              <div className="cga-ai-output">
+                <strong>COACH RESPONSE</strong>
+                <p>{aiAnswer}</p>
+              </div>
+            )}
+            <p className="cga-ai-disclaimer">The coach uses a language model, not the chess engine. It may make mistakes. Only the current position, move context, and your question are sent; requests may incur AI Gateway charges.</p>
+          </section>
+
           <section className="cga-panel cga-moves-panel">
             <div className="cga-panel-heading">
               <span>MOVE EXPLORER</span>
@@ -753,7 +840,7 @@ export default function App() {
                     >
                       <span className="cga-move-number">{move.moveNumber}{move.color === 'w' ? '.' : '…'}</span>
                       <strong>{move.san}</strong>
-                      <small style={{ color: CLASSIFICATION_COLORS[move.classification] }}>{CLASSIFICATION_LABELS[move.classification]}</small>
+                      <ClassificationBadge classification={move.classification} />
                     </button>
                   ))}
                 </div>

@@ -8,6 +8,8 @@ A responsive chess analysis workspace built by **Arnesh**. CGA combines a clear,
 - **Natural board controls:** click/tap or drag pieces, choose a promotion piece, flip the board, undo, redo, and enter moves in SAN or UCI notation.
 - **Local Stockfish 19 analysis:** single-threaded lite WebAssembly engine in a Web Worker. The engine assets are bundled with the app; no external engine CDN is required at runtime.
 - **Candidate lines:** configurable MultiPV lines, live evaluation, depth display, and best-move arrows.
+- **Move labels:** Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Blunder, and Missed Win have distinct icons in the move explorer and report. These are CGA engine-based heuristics, not official Chess.com classifications.
+- **AI Chess Coach:** an optional language-model assistant explains the current FEN, selected move, and validated Stockfish line. AI requests are sent only after you press Ask and may incur AI Gateway usage charges.
 - **Game analysis:** import a PGN by pasting it or selecting a .pgn file; review every move with accuracy, average centipawn loss, and move classifications.
 - **Save and revisit:** save ordinary board sessions and analysed games to the browser's local game library; reopen or delete saved games. Saving from a move-review screen preserves the complete analysed game.
 - **Exports:** download the current game as PGN, current position as FEN, game data as JSON, or an analysed report as PDF / annotated PGN.
@@ -16,7 +18,7 @@ A responsive chess analysis workspace built by **Arnesh**. CGA combines a clear,
 
 ## Run locally
 
-Use Node.js 20 or later.
+Use Node.js 22 or later.
 
 ~~~bash
 npm install
@@ -33,6 +35,8 @@ npm run preview
 ~~~
 
 The build script runs the TypeScript project build before Vite creates the production bundle.
+
+The AI Coach uses the Vercel AI SDK and AI Gateway (`openai/gpt-5.6-terra` by default). Vercel deployments can authenticate through project OIDC; local development requires `AI_GATEWAY_API_KEY`. Set `AI_CHESS_MODEL` to choose a different supported Gateway model. Keep all credentials on the server; never add them to browser environment variables.
 
 ## Saved data and privacy
 

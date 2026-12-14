@@ -1,4 +1,4 @@
-import { Chess } from 'chess.js'
+import { Chess, type Square } from 'chess.js'
 import type { AnalyzedMove, GameAnalysis, MoveClassification, MoveStats, EngineLine } from '../types/chess'
 import { getEngine } from './engine'
 import { uid as uuidv4 } from './id'
@@ -13,10 +13,51 @@ function scoreToCp(score: EngineLine['score']): number {
   return score.value
 }
 
-function classifyMove(loss: number, playedIsBest: boolean, isOnlyMove: boolean, isCaptureOrCheck: boolean): MoveClassification {
-  if (playedIsBest && isOnlyMove && isCaptureOrCheck && loss < 50) return 'brilliant'
+const MATERIAL_VALUE: Record<string, number> = { p: 1, n: 3, b: 3.1, r: 5, q: 9, k: 0 }
+
+function materialFor(game: Chess, side: 'w' | 'b') {
+  let total = 0
+  for (const row of game.board()) {
+    for (const piece of row) {
+      if (piece && piece.color === side) total += MATERIAL_VALUE[piece.type] || 0
+    }
+  }
+  return total
+}
+
+function isEngineSacrifice(fen: string, pv: string[], playedUci: string, side: 'w' | 'b') {
+  if (pv.length < 2 || pv[0] !== playedUci) return false
+  try {
+    const replay = new Chess(fen)
+    const before = materialFor(replay, side)
+    for (const uci of pv.slice(0, 2)) {
+      const match = uci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+      if (!match) return false
+      const move = replay.move({
+        from: match[1].toLowerCase() as Square,
+        to: match[2].toLowerCase() as Square,
+        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+      })
+      if (!move) return false
+    }
+    return before - materialFor(replay, side) >= 2.8
+  } catch {
+    return false
+  }
+}
+
+function classifyMove(
+  loss: number,
+  playedIsBest: boolean,
+  isForced: boolean,
+  isSacrifice: boolean,
+  missedWin: boolean,
+  isSharp: boolean,
+): MoveClassification {
+  if (missedWin) return 'missed'
+  if (playedIsBest && isSacrifice && loss < 35) return 'brilliant'
+  if (playedIsBest && isForced && isSharp && loss < 25) return 'great'
   if (playedIsBest && loss < 10) return 'best'
-  if (playedIsBest && loss < 25) return 'great'
   if (loss < 20) return 'excellent'
   if (loss < 40) return 'good'
   if (loss < 80) return 'inaccuracy'
@@ -69,7 +110,6 @@ export async function analyseGame(
       const played = history[index]
       const color = replay.turn() as 'w' | 'b'
       const best = linesBefore.find((line) => line.multipv === 1) || linesBefore[0]
-      const second = linesBefore.find((line) => line.multipv === 2)
       const evalBefore = best ? scoreToCp(best.score) : 0
       const bestUci = best?.pv[0] || ''
   
@@ -93,11 +133,16 @@ export async function analyseGame(
       const whiteAfter = afterSide === 'w' ? evalAfterRaw : -evalAfterRaw
       const playedUci = played.from + played.to + (played.promotion || '')
       const playedIsBest = !!bestUci && playedUci === bestUci
-      // Missing MultiPV output is not proof that a move was the only legal candidate.
-      const onlyMove = !!best && !!second
-        && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200
       const playerLoss = Math.max(0, color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore)
       const isSharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
+      const isForced = new Chess(move.before).moves().length === 1
+      const ownEvalBefore = color === 'w' ? whiteBefore : -whiteBefore
+      const ownEvalAfter = color === 'w' ? whiteAfter : -whiteAfter
+      const missedWin = playerLoss >= 120
+        && winPercent(ownEvalBefore) >= 90
+        && winPercent(ownEvalAfter) <= 75
+      const isSacrifice = playedIsBest
+        && isEngineSacrifice(move.before, best?.pv || [], playedUci, color)
   
       moves.push({
         moveNumber: Math.floor(index / 2) + 1,
@@ -110,7 +155,7 @@ export async function analyseGame(
         evalBefore: Math.round(whiteBefore),
         evalAfter: Math.round(whiteAfter),
         evalChange: Math.round(whiteAfter - whiteBefore),
-        classification: index < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, onlyMove, isSharp),
+        classification: classifyMove(playerLoss, playedIsBest, isForced, isSacrifice, missedWin, isSharp),
         depth: best?.depth || depth,
         pv: best?.pv,
         isCheck: !!played.san.includes('+'),

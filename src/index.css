@@ -188,11 +188,26 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .cga-accuracy-card > small { display: block; margin-top: 6px; color: var(--muted-2); font-size: 8px; }
 .cga-mini-track { height: 4px; overflow: hidden; border-radius: 99px; background: #29382d; }
 .cga-mini-track i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
-.cga-classification-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; margin: 11px 0; }
-.cga-classification-chip { display: flex; align-items: center; gap: 6px; padding: 7px; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(4,9,6,.18); }
-.cga-classification-chip i { width: 6px; height: 6px; flex: 0 0 auto; border-radius: 50%; }
+.cga-classification-summary { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; margin: 11px 0; }
+.cga-classification-chip { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 7px 6px; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(4,9,6,.18); }
 .cga-classification-chip strong { color: #e2ebe1; font-size: 10px; }
-.cga-classification-chip span { color: var(--muted); font-size: 7px; }
+.cga-classification-chip > span:last-child { min-width: 0; overflow: hidden; color: var(--muted); font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
+.cga-classification-badge { min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 6px; border: 1px solid; border-radius: 6px; font-size: 8px; font-weight: 900; line-height: 1.25; white-space: nowrap; }
+.cga-classification-icon { display: inline-grid; min-width: 12px; place-items: center; font-family: "Segoe UI Symbol", "Noto Sans Symbols", sans-serif; font-size: 12px; line-height: 1; }
+.cga-classification-badge.is-compact { width: 20px; height: 20px; padding: 0; border-color: transparent !important; background: transparent !important; }
+.cga-classification-badge.is-compact .cga-classification-icon { font-size: 15px; }
+.cga-move-row .cga-classification-badge { justify-self: end; font-size: 7px; }
+.cga-ai-panel { display: flex; flex-direction: column; gap: 8px; }
+.cga-ai-panel .cga-panel-heading { margin-bottom: 0; }
+.cga-ai-intro { margin: 0; color: var(--muted); font-size: 9px; line-height: 1.5; }
+.cga-ai-input { min-height: 76px; resize: vertical; line-height: 1.5; }
+.cga-ai-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.cga-ai-actions .cga-button { min-width: 0; padding: 0 8px; font-size: 9px; }
+.cga-ai-thinking { color: var(--primary); font-size: 9px; }
+.cga-ai-output { padding: 10px; border: 1px solid rgba(168,227,107,.18); border-radius: 8px; color: #dce8dc; background: rgba(168,227,107,.045); font-size: 10px; line-height: 1.6; white-space: pre-wrap; }
+.cga-ai-output strong { display: block; margin-bottom: 6px; color: var(--primary); font-size: 7px; letter-spacing: .13em; }
+.cga-ai-output p { margin: 0; }
+.cga-ai-disclaimer { margin: 0; color: var(--muted-2); font-size: 7px; line-height: 1.5; }
 .cga-report-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
 .cga-report-actions .cga-button { min-height: 33px; font-size: 8px; }
 
@@ -287,6 +302,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .cga-position-strip > span { display: none; }
   .cga-sidebar-left, .cga-sidebar-right { display: flex; flex-direction: column; }
   .cga-accuracy-grid { grid-template-columns: 1fr 1fr; }
+  .cga-classification-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cga-ai-actions { grid-template-columns: 1fr; }
   .cga-classification-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cga-report-actions .cga-button { flex: 1 1 45%; }
   .cga-panel { padding: 13px; }

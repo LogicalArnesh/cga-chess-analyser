@@ -5,35 +5,47 @@ import type { EngineLine, EngineSettings } from '../types/chess'
 export function useEngine(settings?: Partial<EngineSettings>) {
   const engineRef = useRef<StockfishEngine | null>(null)
   const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
   const [lines, setLines] = useState<EngineLine[]>([])
   const [analysing, setAnalysing] = useState(false)
-  const throttleRef = useRef<number | null>(null)
+  const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingLines = useRef<EngineLine[]>([])
 
   useEffect(() => {
+    let active = true
     const engine = getEngine()
     engineRef.current = engine
-    engine
-      .init()
+
+    engine.init()
       .then(() => {
+        if (!active) return
         if (settings) engine.applySettings(settings)
+        setError('')
         setReady(true)
       })
-      .catch((err) => console.error('[CGA] Engine init failed', err))
+      .catch((reason: unknown) => {
+        if (!active) return
+        setError(reason instanceof Error ? reason.message : 'Engine failed to initialize.')
+        setReady(false)
+      })
 
-    const unsub = engine.onUpdate((l) => {
-      pendingLines.current = l
-      if (throttleRef.current != null) return
-      throttleRef.current = window.setTimeout(() => {
+    const unsubscribe = engine.onUpdate((nextLines) => {
+      pendingLines.current = nextLines
+      if (throttleRef.current) return
+      throttleRef.current = setTimeout(() => {
         throttleRef.current = null
-        setLines([...pendingLines.current])
-      }, 120)
+        if (active) setLines([...pendingLines.current])
+      }, 60)
     })
+
     return () => {
-      unsub()
+      active = false
+      unsubscribe()
       engine.stop()
-      if (throttleRef.current) window.clearTimeout(throttleRef.current)
+      if (throttleRef.current) clearTimeout(throttleRef.current)
+      throttleRef.current = null
     }
+    // The engine is a shared singleton; initialization runs once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -63,5 +75,5 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     setAnalysing(false)
   }, [])
 
-  return { ready, lines, analysing, analyse, startInfinite, stop, engine: engineRef }
+  return { ready, error, lines, analysing, analyse, startInfinite, stop, engine: engineRef }
 }

@@ -3,14 +3,14 @@ import type { AnalyzedMove, GameAnalysis, MoveClassification, MoveStats, EngineL
 import { getEngine } from './engine'
 import { uid as uuidv4 } from './id'
 
-function scoreToCp(score: EngineLine['score'], sideToMove: 'w' | 'b'): number {
-  let cp: number
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+
+function scoreToCp(score: EngineLine['score']): number {
   if (score.type === 'mate') {
     const sign = score.value > 0 ? 1 : -1
-    cp = sign * (10000 - Math.abs(score.value) * 10)
-  } else cp = score.value
-  if (sideToMove === 'b') cp = -cp
-  return cp
+    return sign * (10000 - Math.abs(score.value) * 10)
+  }
+  return score.value
 }
 
 function classifyMove(loss: number, playedIsBest: boolean, isOnlyMove: boolean, isCaptureOrCheck: boolean): MoveClassification {
@@ -34,106 +34,137 @@ function winPercent(cp: number) {
 
 export async function analyseGame(
   pgn: string,
-  options: { depth?: number; onProgress?: (current: number, total: number) => void } = {},
+  options: {
+    depth?: number
+    multipv?: number
+    movetimeMs?: number
+    onProgress?: (current: number, total: number) => void
+  } = {},
 ): Promise<GameAnalysis> {
-  const depth = options.depth ?? 14
+  const depth = Math.max(8, Math.min(20, Math.floor(options.depth ?? 12)))
+  const requestedMultiPv = Math.max(1, Math.min(4, Math.floor(options.multipv ?? 2)))
+  // A bounded search budget prevents full-depth searches from multiplying across long games.
+  const moveTime = options.movetimeMs ?? Math.max(120, Math.min(300, depth * 15))
+
   const chess = new Chess()
   chess.loadPgn(pgn)
   const headers = chess.header()
   const history = chess.history({ verbose: true })
   if (!history.length) throw new Error('No moves found in PGN')
 
+  const startFen = headers.FEN || START_FEN
   const engine = getEngine()
   await engine.init()
+  // Two lines are enough to compare candidate moves without slowing every position with 3–4 lines.
   engine.applySettings({ depth, multipv: 2 })
 
-  const replay = new Chess()
+  const replay = new Chess(startFen)
   const moves: AnalyzedMove[] = []
+  let linesBefore = replay.isGameOver()
+    ? []
+    : await engine.analysePosition(replay.fen(), depth, moveTime)
 
-  for (let i = 0; i < history.length; i++) {
-    const played = history[i] as any
-    const fenBefore = replay.fen()
-    const color = replay.turn() as 'w' | 'b'
-    const lines = await engine.analysePosition(fenBefore, depth)
-    const best = lines.find((l) => l.multipv === 1) || lines[0]
-    const second = lines.find((l) => l.multipv === 2)
-    const evalBefore = best ? scoreToCp(best.score, color) : 0
-    const bestUci = best?.pv[0] || ''
-
-    const move = replay.move({ from: played.from, to: played.to, promotion: played.promotion || 'q' })
-    if (!move) continue
-    const fenAfter = replay.fen()
-    const afterSide = replay.turn() as 'w' | 'b'
-    const afterLines = await engine.analysePosition(fenAfter, depth)
-    const afterBest = afterLines.find((l) => l.multipv === 1) || afterLines[0]
-    const evalAfterRaw = afterBest ? scoreToCp(afterBest.score, afterSide) : 0
-    // convert to white-centric
-    const whiteBefore = color === 'w' ? evalBefore : -evalBefore
-    const whiteAfter = afterSide === 'w' ? evalAfterRaw : -evalAfterRaw
-
-    const playedUci = played.from + played.to + (played.promotion || '')
-    const playedIsBest = !!bestUci && playedUci.startsWith(bestUci.slice(0, 4))
-    const playerLoss = Math.max(0, (color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore))
-    const isOnly = !second || (best && second && Math.abs(scoreToCp(best.score, color) - scoreToCp(second.score, color)) > 200)
-    const sharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
-
-    moves.push({
-      moveNumber: Math.floor(i / 2) + 1,
-      color,
-      san: played.san,
-      uci: playedUci,
-      fenBefore,
-      fenAfter,
-      bestMove: bestUci,
-      evalBefore: Math.round(whiteBefore),
-      evalAfter: Math.round(whiteAfter),
-      evalChange: Math.round(whiteAfter - whiteBefore),
-      classification: i < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, !!isOnly, sharp),
-      depth,
-      pv: best?.pv,
-      isCheck: !!played.san?.includes('+'),
-      isCapture: !!played.captured,
-    })
-    options.onProgress?.(i + 1, history.length)
+  try {
+    for (let index = 0; index < history.length; index++) {
+      const played = history[index]
+      const color = replay.turn() as 'w' | 'b'
+      const best = linesBefore.find((line) => line.multipv === 1) || linesBefore[0]
+      const second = linesBefore.find((line) => line.multipv === 2)
+      const evalBefore = best ? scoreToCp(best.score) : 0
+      const bestUci = best?.pv[0] || ''
+  
+      const move = replay.move({
+        from: played.from,
+        to: played.to,
+        promotion: played.promotion || 'q',
+      })
+      if (!move) throw new Error('Could not replay move ' + (index + 1) + ' (' + played.san + ').')
+  
+      const fenAfter = replay.fen()
+      const afterSide = replay.turn() as 'w' | 'b'
+      const linesAfter = replay.isGameOver()
+        ? []
+        : await engine.analysePosition(fenAfter, depth, moveTime)
+      const afterBest = linesAfter.find((line) => line.multipv === 1) || linesAfter[0]
+      let evalAfterRaw = afterBest ? scoreToCp(afterBest.score) : 0
+      if (replay.isCheckmate()) evalAfterRaw = -10000
+  
+      const whiteBefore = color === 'w' ? evalBefore : -evalBefore
+      const whiteAfter = afterSide === 'w' ? evalAfterRaw : -evalAfterRaw
+      const playedUci = played.from + played.to + (played.promotion || '')
+      const playedIsBest = !!bestUci && playedUci === bestUci
+      // Missing MultiPV output is not proof that a move was the only legal candidate.
+      const onlyMove = !!best && !!second
+        && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200
+      const playerLoss = Math.max(0, color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore)
+      const isSharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
+  
+      moves.push({
+        moveNumber: Math.floor(index / 2) + 1,
+        color,
+        san: played.san,
+        uci: playedUci,
+        fenBefore: move.before,
+        fenAfter,
+        bestMove: bestUci,
+        evalBefore: Math.round(whiteBefore),
+        evalAfter: Math.round(whiteAfter),
+        evalChange: Math.round(whiteAfter - whiteBefore),
+        classification: index < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, onlyMove, isSharp),
+        depth: best?.depth || depth,
+        pv: best?.pv,
+        isCheck: !!played.san.includes('+'),
+        isCheckmate: !!played.san.includes('#'),
+        isCapture: !!played.captured,
+        isCastle: played.san === 'O-O' || played.san === 'O-O-O',
+        isPromotion: !!played.promotion,
+      })
+  
+      options.onProgress?.(index + 1, history.length)
+      linesBefore = linesAfter
+    }
+  } finally {
+    // Restore the user's live-analysis settings even when a search fails.
+    engine.applySettings({ depth, multipv: requestedMultiPv })
   }
 
   const stats = { white: emptyStats(), black: emptyStats() }
   const losses = { white: [] as number[], black: [] as number[] }
-  for (const m of moves) {
-    const side = m.color === 'w' ? 'white' : 'black'
-    stats[side][m.classification]++
-    losses[side].push(Math.abs(m.evalChange))
+  for (const move of moves) {
+    const side = move.color === 'w' ? 'white' : 'black'
+    stats[side][move.classification] += 1
+    losses[side].push(Math.max(0, move.color === 'w' ? move.evalBefore - move.evalAfter : move.evalAfter - move.evalBefore))
   }
+
   function accuracy(side: 'white' | 'black') {
-    const mine = moves.filter((m) => (m.color === 'w') === (side === 'white'))
-    if (!mine.length) return 100
-    let sum = 0
-    for (const m of mine) {
-      const before = m.evalBefore
-      const after = m.evalAfter
-      const playerBefore = side === 'white' ? before : -before
-      const playerAfter = side === 'white' ? after : -after
-      const drop = Math.max(0, winPercent(playerBefore) - winPercent(playerAfter))
-      sum += Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669))
+    const ownMoves = moves.filter((move) => (move.color === 'w') === (side === 'white'))
+    if (!ownMoves.length) return 100
+    let total = 0
+    for (const move of ownMoves) {
+      const before = side === 'white' ? move.evalBefore : -move.evalBefore
+      const after = side === 'white' ? move.evalAfter : -move.evalAfter
+      const winChanceDrop = Math.max(0, winPercent(before) - winPercent(after))
+      total += Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winChanceDrop) - 3.1669))
     }
-    return Math.round(sum / mine.length)
+    return Math.round(total / ownMoves.length)
   }
-  function avg(xs: number[]) {
-    return xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0
+
+  function average(values: number[]) {
+    return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : 0
   }
 
   return {
     id: uuidv4(),
-    title: `${headers.White || 'White'} vs ${headers.Black || 'Black'}`,
+    title: (headers.White || 'White') + ' vs ' + (headers.Black || 'Black'),
     white: headers.White || 'White',
     black: headers.Black || 'Black',
     result: headers.Result || '*',
     date: headers.Date || new Date().toISOString().slice(0, 10),
-    pgn,
+    pgn: pgn.trim(),
     moves,
     accuracy: { white: accuracy('white'), black: accuracy('black') },
     stats,
-    averageCentipawnLoss: { white: avg(losses.white), black: avg(losses.black) },
+    averageCentipawnLoss: { white: average(losses.white), black: average(losses.black) },
     createdAt: Date.now(),
   }
 }
@@ -141,9 +172,9 @@ export async function analyseGame(
 export function formatEval(cp: number): string {
   if (Math.abs(cp) > 9000) {
     const mate = Math.max(1, Math.round((10000 - Math.abs(cp)) / 10))
-    return cp > 0 ? `M${mate}` : `-M${mate}`
+    return cp > 0 ? 'M' + mate : '-M' + mate
   }
-  const p = cp / 100
-  const t = p.toFixed(2)
-  return p > 0 ? `+${t}` : t
+  const value = cp / 100
+  const text = value.toFixed(2)
+  return value > 0 ? '+' + text : text
 }

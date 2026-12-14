@@ -1,37 +1,88 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
 import { useEngine } from './hooks/useEngine'
 import { analyseGame, formatEval } from './lib/analysis'
 import {
-  saveGame,
-  loadAnalyses,
-  saveAnalysis,
   deleteAnalysis,
+  deleteGame,
+  defaultSettings,
+  loadAnalyses,
+  loadSavedGames,
   loadSettings,
+  saveAnalysis,
+  saveGame,
   saveSettings,
   type AppSettings,
 } from './lib/storage'
-import { downloadPgn, downloadJson } from './lib/pgn'
+import { downloadBlob } from './lib/download'
+import { downloadJson, downloadPgn } from './lib/pgn'
 import { downloadPdf } from './lib/pdf-report'
-import type { GameAnalysis, AnalyzedMove } from './types/chess'
-import { uid as uuidv4 } from './lib/id'
+import type { AnalyzedMove, EngineLine, GameAnalysis, SavedGame } from './types/chess'
+import { uid } from './lib/id'
 import { CLASSIFICATION_COLORS, CLASSIFICATION_LABELS } from './types/chess'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-const SAMPLE = `[Event "CGA Sample"]\n[White "Player One"]\n[Black "Player Two"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0`
+const SAMPLE = '[Event "CGA Training Game"]\n[White "Player One"]\n[Black "Player Two"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0'
+
+function engineScoreForWhite(score: EngineLine['score'] | undefined, sideToMove: 'w' | 'b') {
+  if (!score) return 0
+  let value = score.type === 'mate'
+    ? Math.sign(score.value || 1) * (10000 - Math.abs(score.value) * 10)
+    : score.value
+  if (sideToMove === 'b') value *= -1
+  return value
+}
+
+function safeFileName(value: string) {
+  return value.trim().replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || 'CGA-game'
+}
+
+function getPositionResult(fen: string) {
+  try {
+    const game = new Chess(fen)
+    if (game.isCheckmate()) return game.turn() === 'w' ? '0-1' : '1-0'
+    if (game.isDraw()) return '1/2-1/2'
+  } catch {
+    // Keep an unfinished/invalid position unscored rather than guessing.
+  }
+  return '*'
+}
+
+function buildPgn(sans: string[], white: string, black: string, result: string, startFen: string) {
+  const game = new Chess(startFen)
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '.')
+  const headers = [
+    'Event', 'CGA Chess Studio',
+    'Site', 'CGA',
+    'Date', today,
+    'White', white || 'White',
+    'Black', black || 'Black',
+    'Result', result || '*',
+  ]
+  if (startFen !== START) headers.push('SetUp', '1', 'FEN', startFen)
+  game.header(...headers)
+  for (const san of sans) {
+    if (!game.move(san)) throw new Error('Could not export move: ' + san)
+  }
+  return game.pgn()
+}
 
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => {
-    try { return loadSettings() } catch {
-      return { engineDepth: 14, multipv: 3, autoAnalyse: true, boardTheme: 'green', pieceSet: 'standard', soundEnabled: false, whiteName: 'White', blackName: 'Black', apiKey: '' }
-    }
+    try { return loadSettings() } catch { return defaultSettings }
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const { ready, lines, analysing, startInfinite, stop } = useEngine({ depth: settings.engineDepth, multipv: settings.multipv })
+  const engineSettings = useMemo(
+    () => ({ depth: settings.engineDepth, multipv: settings.multipv }),
+    [settings.engineDepth, settings.multipv],
+  )
+  const { ready, error: engineError, lines, analysing, startInfinite, stop } = useEngine(engineSettings)
+
   const [history, setHistory] = useState<string[]>([START])
+  const [moveSans, setMoveSans] = useState<string[]>([])
+  const [startFen, setStartFen] = useState(START)
   const [cursor, setCursor] = useState(0)
-  const fen = history[cursor] ?? START
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(null)
   const [reviewIdx, setReviewIdx] = useState(-1)
   const [busy, setBusy] = useState(false)
@@ -40,308 +91,768 @@ export default function App() {
   const [pgnText, setPgnText] = useState('')
   const [error, setError] = useState('')
   const [san, setSan] = useState('')
-  const [boardSize, setBoardSize] = useState(440)
+  const [boardSize, setBoardSize] = useState(520)
   const [analyses, setAnalyses] = useState<GameAnalysis[]>([])
+  const [savedGames, setSavedGames] = useState<SavedGame[]>([])
   const [whiteName, setWhiteName] = useState(settings.whiteName || 'White')
   const [blackName, setBlackName] = useState(settings.blackName || 'Black')
+  const [gameId, setGameId] = useState(() => uid())
+  const [showArrows, setShowArrows] = useState(true)
+  const [toast, setToast] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { setAnalyses(loadAnalyses()) }, [])
   useEffect(() => {
-    const onResize = () => {
-      const w = window.innerWidth
-      if (w < 640) setBoardSize(Math.min(w - 24, 420))
-      else if (w < 1024) setBoardSize(Math.min(480, w * 0.45))
-      else setBoardSize(Math.min(520, w * 0.34))
-    }
-    onResize()
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    setAnalyses(loadAnalyses())
+    setSavedGames(loadSavedGames())
   }, [])
 
   useEffect(() => {
-    if (!ready || busy) return
-    stop()
-    const t = window.setTimeout(() => startInfinite(fen), 100)
-    return () => { window.clearTimeout(t); stop() }
-  }, [fen, ready, busy, startInfinite, stop])
+    const resize = () => {
+      const width = window.innerWidth
+      const available = width < 640 ? width - 28 : width < 1024 ? width - 90 : 560
+      setBoardSize(Math.max(280, Math.min(560, available)))
+    }
+    resize()
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
 
-  const chess = useMemo(() => { try { return new Chess(fen) } catch { return new Chess() } }, [fen])
-  const currentMove: AnalyzedMove | null = analysis && reviewIdx >= 0 ? analysis.moves[reviewIdx] ?? null : null
-  const bestUci = lines[0]?.pv?.[0] || currentMove?.bestMove || ''
-  const arrows = useMemo(() => {
-    const list: { from: string; to: string; color?: string }[] = []
-    if (bestUci && bestUci.length >= 4) list.push({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), color: 'var(--arrow)' })
-    const second = lines[1]?.pv?.[0]
-    if (second && second.length >= 4) list.push({ from: second.slice(0, 2), to: second.slice(2, 4), color: 'var(--arrow-alt)' })
-    return list
-  }, [bestUci, lines])
-  const lastMove = currentMove?.uci && currentMove.uci.length >= 4
-    ? { from: currentMove.uci.slice(0, 2), to: currentMove.uci.slice(2, 4) }
+  useEffect(() => {
+    if (!ready || busy) {
+      if (busy) stop()
+      return
+    }
+    const timeout = window.setTimeout(() => startInfinite(history[cursor] || START), 45)
+    return () => {
+      window.clearTimeout(timeout)
+      stop()
+    }
+  }, [history, cursor, ready, busy, startInfinite, stop])
+
+  const fen = history[cursor] || START
+  const chess = useMemo(() => {
+    try { return new Chess(fen) } catch { return new Chess() }
+  }, [fen])
+
+  const currentMove: AnalyzedMove | null = analysis && reviewIdx >= 0
+    ? analysis.moves[reviewIdx] || null
     : null
-  const evalText = useMemo(() => {
-    if (currentMove) return formatEval(currentMove.evalAfter)
-    const s = lines[0]?.score
-    if (!s) return '0.00'
-    if (s.type === 'mate') return s.value > 0 ? `M${s.value}` : `-M${Math.abs(s.value)}`
-    const p = s.value / 100
-    return p > 0 ? `+${p.toFixed(2)}` : p.toFixed(2)
-  }, [currentMove, lines])
 
-  function applyFen(nextFen: string) {
-    setHistory((h) => { const base = h.slice(0, cursor + 1); base.push(nextFen); return base })
-    setCursor((c) => c + 1)
+  const liveWhiteEval = engineScoreForWhite(lines[0]?.score, chess.turn())
+  const evalCp = currentMove ? currentMove.evalAfter : liveWhiteEval
+  const evalText = formatEval(evalCp)
+  const evalBar = Math.max(3, Math.min(97, 50 + evalCp / 30))
+
+  const bestUci = analysis && reviewIdx >= 0
+    ? analysis.moves[reviewIdx + 1]?.bestMove || lines[0]?.pv?.[0] || ''
+    : lines[0]?.pv?.[0] || ''
+
+  const arrows = useMemo(() => {
+    if (!showArrows) return []
+    const result: { from: string; to: string; color?: string }[] = []
+    if (bestUci && bestUci.length >= 4) {
+      result.push({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), color: '#a8e36b' })
+    }
+    const alternative = lines[1]?.pv?.[0]
+    if (alternative && alternative.length >= 4) {
+      result.push({ from: alternative.slice(0, 2), to: alternative.slice(2, 4), color: '#67c7e8' })
+    }
+    return result
+  }, [bestUci, lines, showArrows])
+
+  const lastMove = useMemo(() => {
+    if (currentMove?.uci && currentMove.uci.length >= 4) {
+      return { from: currentMove.uci.slice(0, 2), to: currentMove.uci.slice(2, 4) }
+    }
+    if (cursor <= 0) return null
+    try {
+      const replay = new Chess(startFen)
+      let last: { from: string; to: string } | null = null
+      for (const move of moveSans.slice(0, cursor)) {
+        const played = replay.move(move)
+        if (played) last = { from: played.from, to: played.to }
+      }
+      return last
+    } catch {
+      return null
+    }
+  }, [currentMove, cursor, moveSans, startFen])
+
+  const showToast = useCallback((message: string) => {
+    setToast(message)
+    window.setTimeout(() => setToast(''), 2600)
+  }, [])
+
+  function applyFen(nextFen: string, sanMove: string) {
+    setHistory((previous) => [...previous.slice(0, cursor + 1), nextFen])
+    setMoveSans((previous) => [...previous.slice(0, cursor), sanMove])
+    setCursor(cursor + 1)
     setAnalysis(null)
     setReviewIdx(-1)
   }
 
-  const onPieceMove = useCallback((from: Square, to: Square) => {
+  const onPieceMove = useCallback((from: Square, to: Square, promotion: 'q' | 'r' | 'b' | 'n' = 'q') => {
     if (busy) return false
     try {
-      const g = new Chess(fen)
-      const mv = g.move({ from, to, promotion: 'q' })
-      if (!mv) return false
-      applyFen(g.fen())
+      const game = new Chess(fen)
+      const move = game.move({ from, to, promotion })
+      if (!move) return false
+      applyFen(game.fen(), move.san)
       return true
-    } catch { return false }
+    } catch {
+      return false
+    }
   }, [fen, busy, cursor])
 
-  function playSan(text: string) {
+  function playSan(value: string) {
+    const input = value.trim()
+    if (!input) return
     try {
-      const g = new Chess(fen)
-      if (!g.move(text.trim())) throw new Error('illegal')
-      applyFen(g.fen())
+      const game = new Chess(fen)
+      const uci = input.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+      const move = uci
+        ? game.move({
+            from: uci[1].toLowerCase() as Square,
+            to: uci[2].toLowerCase() as Square,
+            promotion: (uci[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+          })
+        : game.move(input)
+      if (!move) throw new Error('Illegal move')
+      applyFen(game.fen(), move.san)
       setSan('')
       setError('')
-    } catch { setError('Illegal move') }
+    } catch {
+      setError('That move is not legal in the current position. Try SAN (Nf3) or UCI (e2e4).')
+    }
+  }
+
+  function resetBoard() {
+    stop()
+    setHistory([START])
+    setMoveSans([])
+    setStartFen(START)
+    setCursor(0)
+    setAnalysis(null)
+    setReviewIdx(-1)
+    setGameId(uid())
+    setPgnText('')
+    setSan('')
+    setError('')
+  }
+
+  function goToMove(index: number) {
+    if (!analysis) return
+    const base = analysis.moves[0]?.fenBefore || START
+    const selectedMoves = analysis.moves.slice(0, index + 1)
+    setStartFen(base)
+    setHistory([base, ...selectedMoves.map((move) => move.fenAfter)])
+    setMoveSans(analysis.moves.map((move) => move.san))
+    setCursor(index + 1)
+    setReviewIdx(index)
+  }
+
+  function goToStart() {
+    setCursor(0)
+    setReviewIdx(-1)
+  }
+
+  function undo() {
+    if (cursor <= 0) return
+    setCursor((value) => value - 1)
+    setAnalysis(null)
+    setReviewIdx(-1)
+  }
+
+  function redo() {
+    if (cursor >= history.length - 1) return
+    setCursor((value) => value + 1)
+    setAnalysis(null)
+    setReviewIdx(-1)
+  }
+
+  function currentPgn() {
+    const result = analysis && cursor === moveSans.length ? analysis.result : getPositionResult(fen)
+    return buildPgn(moveSans.slice(0, cursor), whiteName, blackName, result, startFen)
+  }
+
+  function saveCurrentGame() {
+    try {
+      // A reviewed analysis is saved as the complete game, not just the selected half-move.
+      const pgn = analysis?.pgn || currentPgn()
+      const today = new Date().toISOString().slice(0, 10)
+      const record: SavedGame = {
+        id: gameId,
+        title: (whiteName || 'White') + ' vs ' + (blackName || 'Black'),
+        white: whiteName || 'White',
+        black: blackName || 'Black',
+        result: analysis?.result || getPositionResult(fen),
+        date: analysis?.date || today,
+        pgn,
+        createdAt: Date.now(),
+        analysisId: analysis?.id,
+      }
+      saveGame(record)
+      setSavedGames(loadSavedGames())
+      showToast('Game saved to your local library')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not save this game in browser storage.')
+    }
+  }
+
+  function downloadCurrentPgn() {
+    try {
+      const pgn = currentPgn()
+      downloadBlob(pgn, safeFileName(whiteName + '_vs_' + blackName) + '.pgn', 'application/x-chess-pgn')
+      showToast('PGN export prepared')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not export this game.')
+    }
+  }
+
+  function downloadCurrentFen() {
+    downloadBlob(fen + '\n', 'CGA-position.fen', 'text/plain')
+    showToast('FEN position exported')
+  }
+
+  function downloadPositionJson() {
+    const payload = {
+      application: 'CGA Chess Studio',
+      developedBy: 'Arnesh',
+      exportedAt: new Date().toISOString(),
+      white: whiteName,
+      black: blackName,
+      fen,
+      startFen,
+      moves: moveSans.slice(0, cursor),
+      pgn: currentPgn(),
+      analysis: analysis || undefined,
+    }
+    downloadBlob(JSON.stringify(payload, null, 2), 'CGA-game.json', 'application/json')
+    showToast('Game data exported')
+  }
+
+  function loadSavedGame(record: SavedGame) {
+    try {
+      const parsed = new Chess()
+      parsed.loadPgn(record.pgn)
+      const headers = parsed.header()
+      const base = headers.FEN || START
+      const replay = new Chess(base)
+      const verboseMoves = parsed.history({ verbose: true })
+      const positions = [base]
+      const sans: string[] = []
+      for (const move of verboseMoves) {
+        const next = replay.move({
+          from: move.from,
+          to: move.to,
+          promotion: move.promotion || 'q',
+        })
+        if (!next) throw new Error('The saved PGN contains a move that cannot be replayed.')
+        positions.push(replay.fen())
+        sans.push(next.san)
+      }
+      const report = record.analysisId ? loadAnalyses().find((item) => item.id === record.analysisId) || null : null
+      setStartFen(base)
+      setHistory(positions)
+      setMoveSans(sans)
+      setCursor(sans.length)
+      setAnalysis(report)
+      setReviewIdx(-1)
+      setGameId(record.id)
+      setWhiteName(record.white)
+      setBlackName(record.black)
+      setPgnText(record.pgn)
+      setError('')
+      showToast('Game loaded from your library')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load that saved game.')
+    }
+  }
+
+  function removeSavedGame(id: string) {
+    deleteGame(id)
+    setSavedGames(loadSavedGames())
+    showToast('Saved game removed')
+  }
+
+  function persistSettings(next: AppSettings) {
+    setSettings(next)
+    try { saveSettings(next) } catch { showToast('Settings could not be stored in this browser.') }
+  }
+
+  async function importFile(file?: File) {
+    if (!file) return
+    try {
+      const text = await file.text()
+      setPgnText(text)
+      setError('')
+      showToast('PGN loaded — run analysis when ready')
+    } catch {
+      setError('Could not read that file. Please choose a valid .pgn or .txt file.')
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
   }
 
   async function runAnalysis() {
-    const pgn = pgnText.trim() || SAMPLE
+    const pgn = pgnText.trim()
+    if (!pgn) {
+      setError('Paste a PGN or import a .pgn file first. You can load the sample game to try the report.')
+      return
+    }
     setBusy(true)
     setError('')
     setProgress({ current: 0, total: 1 })
+    stop()
     try {
       const result = await analyseGame(pgn, {
         depth: settings.engineDepth,
-        onProgress: (c, t) => setProgress({ current: c, total: t }),
+        multipv: settings.multipv,
+        onProgress: (current, total) => setProgress({ current, total }),
       })
-      result.white = whiteName || result.white
-      result.black = blackName || result.black
+      const whiteOverride = whiteName.trim()
+      const blackOverride = blackName.trim()
+      result.white = whiteOverride && whiteOverride !== 'White' ? whiteOverride : result.white
+      result.black = blackOverride && blackOverride !== 'Black' ? blackOverride : result.black
+      result.title = result.white + ' vs ' + result.black
+      setWhiteName(result.white)
+      setBlackName(result.black)
+
+      const base = result.moves[0]?.fenBefore || START
+      setStartFen(base)
+      setHistory([base, ...result.moves.map((move) => move.fenAfter)])
+      setMoveSans(result.moves.map((move) => move.san))
+      setCursor(result.moves.length)
       setAnalysis(result)
-      setReviewIdx(0)
-      saveAnalysis(result)
-      setAnalyses(loadAnalyses())
-      if (result.moves[0]) {
-        setHistory([START, ...result.moves.map((m) => m.fenAfter)])
-        setCursor(0)
+      setReviewIdx(result.moves.length - 1)
+      setGameId(result.id)
+
+      try {
+        saveAnalysis(result)
+        saveGame({
+          id: result.id,
+          title: result.title,
+          white: result.white,
+          black: result.black,
+          result: result.result,
+          date: result.date,
+          pgn: result.pgn,
+          createdAt: result.createdAt,
+          analysisId: result.id,
+        })
+        setAnalyses(loadAnalyses())
+        setSavedGames(loadSavedGames())
+        showToast('Analysis complete and saved to your library')
+      } catch {
+        showToast('Analysis complete — browser storage is full, so the report was not saved')
       }
-      saveGame({
-        id: result.id,
-        title: result.title,
-        white: result.white,
-        black: result.black,
-        result: result.result,
-        date: result.date,
-        pgn: result.pgn,
-        createdAt: result.createdAt,
-        analysisId: result.id,
-      })
-    } catch (e: any) {
-      setError(e?.message || 'Analysis failed')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Game analysis failed. Check the PGN and engine status.')
     } finally {
       setBusy(false)
     }
   }
 
-  function goToMove(idx: number) {
-    if (!analysis) return
-    setReviewIdx(idx)
-    setHistory((h) => {
-      const base = [START]
-      for (let i = 0; i <= idx && i < analysis.moves.length; i++) base.push(analysis.moves[i].fenAfter)
-      return base
-    })
-    setCursor(idx + 1)
-  }
-
-  function undo() {
-    if (cursor <= 0) return
-    setCursor((c) => c - 1)
-    setAnalysis(null)
-    setReviewIdx(-1)
-  }
-  function redo() {
-    if (cursor >= history.length - 1) return
-    setCursor((c) => c + 1)
-  }
-  function resetBoard() {
-    setHistory([START])
-    setCursor(0)
-    setAnalysis(null)
-    setReviewIdx(-1)
-    setError('')
-  }
-
-  function persistSettings(next: AppSettings) {
-    setSettings(next)
-    saveSettings(next)
-    setWhiteName(next.whiteName || 'White')
-    setBlackName(next.blackName || 'Black')
-  }
-
   return (
-    <div className="min-h-full flex flex-col" style={{ background: 'var(--bg)' }}>
-      <header className="border-b px-3 sm:px-4 py-3 flex flex-wrap items-center gap-2 sm:gap-3" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}>
-        <div className="font-semibold text-lg tracking-tight" style={{ color: 'var(--primary)' }}>CGA</div>
-        <div className="text-sm" style={{ color: 'var(--muted)' }}>Chess Game Analyser</div>
-        <div className="ml-auto flex flex-wrap gap-2 items-center">
-          <span className="text-xs px-2 py-1 rounded" style={{ background: ready ? '#14532d' : '#3f3f46', color: '#fff' }}>{ready ? 'Engine ready' : 'Loading engine…'}</span>
-          <button type="button" className="text-sm px-3 py-1.5 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => setSettingsOpen(true)}>Settings</button>
+    <div className="cga-app-shell">
+      <header className="cga-topbar">
+        <div className="cga-brand">
+          <div className="cga-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" width="28" height="28">
+              <path d="M18 3v8M14 7h8M9 14h18l-2 12H11zM7 29h22v3H7z" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M13 15l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div>
+            <div className="cga-brand-title">CGA <span>CHESS STUDIO</span></div>
+            <div className="cga-brand-subtitle">ANALYSIS · TRAINING · ARCHIVE</div>
+          </div>
+        </div>
+
+        <div className="cga-engine-status" title={engineError || 'Local Stockfish analysis engine'}>
+          <span className={'cga-status-dot ' + (ready ? 'is-ready' : engineError ? 'has-error' : '')} />
+          <span>{ready ? 'STOCKFISH 19 READY' : engineError ? 'ENGINE OFFLINE' : 'STARTING ENGINE'}</span>
+          <span className="cga-status-divider">/</span>
+          <span className="cga-status-muted">LOCAL ANALYSIS</span>
+        </div>
+
+        <div className="cga-header-actions">
+          <button className="cga-button cga-button-quiet" type="button" onClick={() => setSettingsOpen(true)}>Settings</button>
+          <button className="cga-button cga-button-quiet cga-hide-small" type="button" onClick={() => fileInputRef.current?.click()}>Import PGN</button>
+          <button className="cga-button cga-button-primary" type="button" onClick={saveCurrentGame}>Save game</button>
         </div>
       </header>
 
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-3 p-3 sm:p-4 max-w-[1400px] w-full mx-auto">
-        <section className="order-2 lg:order-1 space-y-3">
-          <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div className="text-sm font-medium">Players</div>
-            <div className="flex gap-2">
-              <input className="flex-1 rounded-lg px-3 py-2 text-sm bg-transparent border" style={{ borderColor: 'var(--line)' }} value={whiteName} onChange={(e) => setWhiteName(e.target.value)} placeholder="White" />
-              <input className="flex-1 rounded-lg px-3 py-2 text-sm bg-transparent border" style={{ borderColor: 'var(--line)' }} value={blackName} onChange={(e) => setBlackName(e.target.value)} placeholder="Black" />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pgn,.txt,text/plain"
+        className="cga-visually-hidden"
+        onChange={(event) => importFile(event.target.files?.[0])}
+      />
+
+      <main className="cga-workspace">
+        <aside className="cga-sidebar cga-sidebar-left">
+          <section className="cga-panel">
+            <div className="cga-panel-heading">
+              <span>GAME SETUP</span>
+              <span className="cga-panel-kicker">SESSION</span>
             </div>
-          </div>
-          <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div className="text-sm font-medium">Import PGN (Chess.com paste)</div>
-            <textarea className="w-full h-28 rounded-lg px-3 py-2 text-xs font-mono bg-transparent border" style={{ borderColor: 'var(--line)' }} value={pgnText} onChange={(e) => setPgnText(e.target.value)} placeholder="Paste full PGN here…" />
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} className="px-3 py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }} onClick={runAnalysis}>{busy ? `Analysing ${progress.current}/${progress.total}` : 'Analyse game'}</button>
-              <button type="button" className="px-3 py-2 rounded-lg text-sm border" style={{ borderColor: 'var(--line)' }} onClick={() => setPgnText(SAMPLE)}>Load sample</button>
+            <label className="cga-field-label">
+              White player
+              <input className="cga-field" value={whiteName} onChange={(event) => setWhiteName(event.target.value)} placeholder="White" maxLength={32} />
+            </label>
+            <label className="cga-field-label">
+              Black player
+              <input className="cga-field" value={blackName} onChange={(event) => setBlackName(event.target.value)} placeholder="Black" maxLength={32} />
+            </label>
+            <div className="cga-player-meta">
+              <span><i className="cga-player-dot cga-player-white" /> White pieces</span>
+              <span><i className="cga-player-dot cga-player-black" /> {chess.turn() === 'w' ? 'White' : 'Black'} to move</span>
             </div>
-            {error && <div className="text-sm" style={{ color: 'var(--danger)' }}>{error}</div>}
-          </div>
-          <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div className="text-sm font-medium">Manual move (SAN / UCI)</div>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); playSan(san) }}>
-              <input className="flex-1 rounded-lg px-3 py-2 text-sm font-mono bg-transparent border" style={{ borderColor: 'var(--line)' }} value={san} onChange={(e) => setSan(e.target.value)} placeholder="e4 or e2e4" />
-              <button type="submit" className="px-3 py-2 rounded-lg text-sm border" style={{ borderColor: 'var(--line)' }}>Play</button>
+          </section>
+
+          <section className="cga-panel">
+            <div className="cga-panel-heading">
+              <span>IMPORT A GAME</span>
+              <span className="cga-panel-kicker">PGN</span>
+            </div>
+            <textarea
+              className="cga-field cga-pgn-input"
+              value={pgnText}
+              onChange={(event) => setPgnText(event.target.value)}
+              placeholder={'Paste a complete PGN here…\n\nExample: 1. e4 e5 2. Nf3 Nc6'}
+              spellCheck={false}
+            />
+            <div className="cga-button-row">
+              <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={runAnalysis} disabled={busy}>
+                {busy ? 'Analysing ' + progress.current + '/' + progress.total : 'Analyse game'}
+              </button>
+              <button className="cga-button cga-button-square" type="button" onClick={() => fileInputRef.current?.click()} title="Choose PGN file" aria-label="Choose PGN file">↑</button>
+            </div>
+            <button className="cga-text-button" type="button" onClick={() => { setPgnText(SAMPLE); setError('') }}>Load sample game</button>
+            {busy && (
+              <div className="cga-progress-track" aria-label="Analysis progress">
+                <span style={{ width: progress.total ? (progress.current / progress.total * 100) + '%' : '4%' }} />
+              </div>
+            )}
+            {error && <div className="cga-inline-error" role="alert">{error}</div>}
+            {engineError && <div className="cga-inline-warning">Engine startup issue: {engineError}</div>}
+          </section>
+
+          <section className="cga-panel">
+            <div className="cga-panel-heading">
+              <span>MOVE INPUT</span>
+              <span className="cga-panel-kicker">SAN / UCI</span>
+            </div>
+            <form className="cga-input-row" onSubmit={(event) => { event.preventDefault(); playSan(san) }}>
+              <input className="cga-field cga-mono" value={san} onChange={(event) => setSan(event.target.value)} placeholder="e4 or e2e4" aria-label="Move in SAN or UCI" />
+              <button className="cga-button" type="submit">Play</button>
             </form>
-          </div>
-          {analysis && (
-            <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-              <div className="text-sm font-medium">Accuracy</div>
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div>White: <strong>{analysis.accuracy.white}%</strong> · CPL {analysis.averageCentipawnLoss.white}</div>
-                <div>Black: <strong>{analysis.accuracy.black}%</strong> · CPL {analysis.averageCentipawnLoss.black}</div>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => analysis && downloadPgn(analysis, true)}>PGN</button>
-                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => analysis && downloadJson(analysis)}>JSON</button>
-                <button type="button" className="text-xs px-2 py-1 rounded border" style={{ borderColor: 'var(--line)' }} onClick={() => downloadPdf(analysis)}>PDF</button>
-              </div>
+          </section>
+
+          <section className="cga-panel">
+            <div className="cga-panel-heading">
+              <span>BOARD CONTROLS</span>
+              <span className="cga-panel-kicker">NAVIGATION</span>
             </div>
-          )}
-        </section>
+            <div className="cga-control-grid">
+              <button className="cga-control-button" type="button" onClick={undo} disabled={cursor <= 0}>↶ <span>Undo</span></button>
+              <button className="cga-control-button" type="button" onClick={redo} disabled={cursor >= history.length - 1}>↷ <span>Redo</span></button>
+              <button className="cga-control-button" type="button" onClick={goToStart}>|◀ <span>Start</span></button>
+              <button className="cga-control-button" type="button" onClick={resetBoard}>⟳ <span>New game</span></button>
+            </div>
+          </section>
 
-        <section className="order-1 lg:order-2 flex flex-col items-center gap-2">
-          <div className="flex items-center gap-3 text-sm">
-            <span style={{ color: 'var(--muted)' }}>{orientation === 'white' ? blackName : whiteName}</span>
-            <span className="font-mono font-semibold">{evalText}</span>
-            {analysing && <span className="text-xs" style={{ color: 'var(--muted)' }}>thinking…</span>}
-          </div>
-          <BoardWithArrows
-            fen={fen}
-            size={boardSize}
-            orientation={orientation}
-            arrows={arrows}
-            lastMove={lastMove}
-            onMove={onPieceMove}
-            interactive={!busy}
-          />
-          <div className="flex items-center gap-3 text-sm">
-            <span style={{ color: 'var(--muted)' }}>{orientation === 'white' ? whiteName : blackName}</span>
-          </div>
-          <div className="flex flex-wrap gap-2 justify-center">
-            <button type="button" className="px-3 py-1.5 rounded border text-sm" style={{ borderColor: 'var(--line)' }} onClick={undo}>Undo</button>
-            <button type="button" className="px-3 py-1.5 rounded border text-sm" style={{ borderColor: 'var(--line)' }} onClick={redo}>Redo</button>
-            <button type="button" className="px-3 py-1.5 rounded border text-sm" style={{ borderColor: 'var(--line)' }} onClick={resetBoard}>Reset</button>
-            <button type="button" className="px-3 py-1.5 rounded border text-sm" style={{ borderColor: 'var(--line)' }} onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>Flip</button>
-          </div>
-        </section>
-
-        <section className="order-3 space-y-3">
-          <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div className="text-sm font-medium">Engine lines</div>
-            <div className="space-y-1 font-mono text-xs">
-              {lines.slice(0, settings.multipv).map((l) => (
-                <div key={l.multipv} className="flex gap-2">
-                  <span style={{ color: 'var(--primary)' }}>#{l.multipv}</span>
-                  <span>{l.score.type === 'mate' ? `M${l.score.value}` : (l.score.value / 100).toFixed(2)}</span>
-                  <span className="truncate" style={{ color: 'var(--muted)' }}>{l.pv?.slice(0, 8).join(' ')}</span>
+          <section className="cga-panel cga-library-panel">
+            <div className="cga-panel-heading">
+              <span>SAVED GAMES</span>
+              <span className="cga-count">{savedGames.length}</span>
+            </div>
+            <div className="cga-library-list">
+              {savedGames.slice(0, 12).map((record) => (
+                <div className="cga-library-item" key={record.id}>
+                  <button className="cga-library-open" type="button" onClick={() => loadSavedGame(record)}>
+                    <strong>{record.white} <span>vs</span> {record.black}</strong>
+                    <small>{record.date} · {record.result}</small>
+                  </button>
+                  <button className="cga-library-delete" type="button" onClick={() => removeSavedGame(record.id)} aria-label={'Delete ' + record.title} title="Delete saved game">×</button>
                 </div>
               ))}
-              {!lines.length && <div style={{ color: 'var(--muted)' }}>Waiting for Stockfish…</div>}
+              {!savedGames.length && <div className="cga-empty-state">Your saved games will appear here.</div>}
+            </div>
+          </section>
+        </aside>
+
+        <section className="cga-board-column">
+          <div className="cga-board-heading">
+            <div>
+              <div className="cga-eyebrow">ANALYSIS BOARD</div>
+              <h1>{analysis ? 'Game review' : 'Study position'}</h1>
+            </div>
+            <div className="cga-board-heading-actions">
+              <button className="cga-icon-button" type="button" onClick={() => setOrientation((value) => value === 'white' ? 'black' : 'white')} title="Flip board" aria-label="Flip board">⇅</button>
+              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle engine arrows" aria-label="Toggle engine arrows">↗</button>
             </div>
           </div>
 
+          <div className="cga-board-stage">
+            <div className="cga-opponent-row">
+              <div className="cga-avatar cga-avatar-dark">B</div>
+              <div className="cga-player-label">
+                <strong>{orientation === 'white' ? blackName : whiteName}</strong>
+                <small>{orientation === 'white' ? 'BLACK' : 'WHITE'} · ANALYSIS SIDE</small>
+              </div>
+              <div className="cga-stage-tag">LOCAL GAME</div>
+            </div>
+
+            <div className="cga-board-wrap">
+              <div className="cga-evaluation-bar" aria-label={'Evaluation ' + evalText}>
+                <span className="cga-evaluation-white" style={{ height: evalBar + '%' }} />
+              </div>
+              <BoardWithArrows
+                fen={fen}
+                size={boardSize}
+                orientation={orientation}
+                arrows={arrows}
+                lastMove={lastMove}
+                onMove={onPieceMove}
+                interactive={!busy}
+                theme={settings.boardTheme}
+                pieceSet={settings.pieceSet}
+              />
+              <div className="cga-evaluation-label">{evalText}</div>
+            </div>
+
+            <div className="cga-current-player-row">
+              <div className="cga-avatar cga-avatar-light">{orientation === 'white' ? 'W' : 'B'}</div>
+              <div className="cga-player-label">
+                <strong>{orientation === 'white' ? whiteName : blackName}</strong>
+                <small>{orientation === 'white' ? 'WHITE' : 'BLACK'} · TO MOVE: {chess.turn() === 'w' ? 'WHITE' : 'BLACK'}</small>
+              </div>
+              <div className="cga-turn-indicator">{chess.isCheck() ? 'CHECK' : chess.isGameOver() ? 'GAME OVER' : 'READY'}</div>
+            </div>
+          </div>
+
+          <div className="cga-board-toolbar">
+            <div className="cga-toolbar-group">
+              <button className="cga-button cga-button-quiet" type="button" onClick={undo} disabled={cursor <= 0}>Undo</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={redo} disabled={cursor >= history.length - 1}>Redo</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={goToStart}>Start</button>
+            </div>
+            <div className="cga-toolbar-group">
+              <button className="cga-button cga-button-quiet" type="button" onClick={downloadCurrentFen}>FEN</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={downloadCurrentPgn}>Export PGN</button>
+            </div>
+          </div>
+
+          <div className="cga-position-strip">
+            <span><i className="cga-live-dot" /> POSITION</span>
+            <code>{fen}</code>
+            <button type="button" onClick={downloadPositionJson}>Export JSON</button>
+          </div>
+
           {analysis && (
-            <div className="rounded-xl p-3 max-h-80 overflow-auto custom-scroll" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-              <div className="text-sm font-medium mb-2">Moves</div>
-              <div className="space-y-1">
-                {analysis.moves.map((m, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => goToMove(i)}
-                    className="w-full text-left text-xs px-2 py-1 rounded flex gap-2 items-center"
-                    style={{
-                      background: reviewIdx === i ? 'var(--surface2)' : 'transparent',
-                      border: '1px solid transparent',
-                    }}
-                  >
-                    <span className="w-8 opacity-60">{m.color === 'w' ? `${m.moveNumber}.` : `${m.moveNumber}…`}</span>
-                    <span className="font-mono">{m.san}</span>
-                    <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded" style={{ background: CLASSIFICATION_COLORS[m.classification] + '33', color: CLASSIFICATION_COLORS[m.classification] }}>
-                      {CLASSIFICATION_LABELS[m.classification]}
-                    </span>
-                  </button>
+            <section className="cga-report-panel">
+              <div className="cga-report-header">
+                <div>
+                  <div className="cga-eyebrow">GAME REPORT</div>
+                  <h2>{analysis.white} <span>vs</span> {analysis.black}</h2>
+                </div>
+                <div className="cga-report-meta">{analysis.date} · {analysis.moves.length} plies</div>
+              </div>
+              <div className="cga-accuracy-grid">
+                <div className="cga-accuracy-card">
+                  <span>WHITE ACCURACY</span>
+                  <strong>{analysis.accuracy.white}<small>%</small></strong>
+                  <div className="cga-mini-track"><i style={{ width: analysis.accuracy.white + '%' }} /></div>
+                  <small>Average CPL: {analysis.averageCentipawnLoss.white}</small>
+                </div>
+                <div className="cga-accuracy-card">
+                  <span>BLACK ACCURACY</span>
+                  <strong>{analysis.accuracy.black}<small>%</small></strong>
+                  <div className="cga-mini-track"><i style={{ width: analysis.accuracy.black + '%' }} /></div>
+                  <small>Average CPL: {analysis.averageCentipawnLoss.black}</small>
+                </div>
+              </div>
+              <div className="cga-classification-summary">
+                {(['brilliant', 'great', 'best', 'inaccuracy', 'mistake', 'blunder'] as const).map((key) => (
+                  <div key={key} className="cga-classification-chip">
+                    <i style={{ background: CLASSIFICATION_COLORS[key] }} />
+                    <strong>{analysis.stats.white[key] + analysis.stats.black[key]}</strong>
+                    <span>{CLASSIFICATION_LABELS[key]}</span>
+                  </div>
                 ))}
               </div>
-            </div>
+              <div className="cga-report-actions">
+                <button className="cga-button" type="button" onClick={() => downloadPgn(analysis, true)}>Download annotated PGN</button>
+                <button className="cga-button" type="button" onClick={() => downloadJson(analysis)}>Download JSON report</button>
+                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis)}>Download PDF report</button>
+              </div>
+            </section>
           )}
 
-          <div className="rounded-xl p-3 space-y-2" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>
-            <div className="text-sm font-medium">Previous analyses</div>
-            <div className="space-y-1 max-h-40 overflow-auto custom-scroll">
-              {analyses.map((a) => (
-                <div key={a.id} className="flex items-center gap-2 text-xs">
-                  <button type="button" className="flex-1 text-left truncate" onClick={() => { setAnalysis(a); setReviewIdx(0); goToMove(0) }}>
-                    {a.white} vs {a.black} · {a.accuracy.white}/{a.accuracy.black}%
-                  </button>
-                  <button type="button" style={{ color: 'var(--danger)' }} onClick={() => { deleteAnalysis(a.id); setAnalyses(loadAnalyses()) }}>×</button>
+          <footer className="cga-footer">
+            <span>CGA CHESS STUDIO <i>·</i> BUILT FOR BETTER ANALYSIS</span>
+            <strong>Developed by Arnesh</strong>
+          </footer>
+        </section>
+
+        <aside className="cga-sidebar cga-sidebar-right">
+          <section className="cga-panel cga-engine-panel">
+            <div className="cga-panel-heading">
+              <span>ENGINE ANALYSIS</span>
+              <span className={'cga-engine-pill ' + (ready ? 'is-ready' : '')}>{ready ? 'ONLINE' : 'OFFLINE'}</span>
+            </div>
+            <div className="cga-engine-main">
+              <div>
+                <div className="cga-engine-eval">{evalText}</div>
+                <div className="cga-engine-caption">WHITE ADVANTAGE</div>
+              </div>
+              <div className="cga-engine-depth">
+                <strong>{lines[0]?.depth || settings.engineDepth}</strong>
+                <small>DEPTH</small>
+              </div>
+            </div>
+            <div className="cga-engine-bar"><i style={{ width: evalBar + '%' }} /></div>
+            <div className="cga-engine-subline">
+              <span><i className="cga-live-dot" /> Stockfish 19 Lite</span>
+              <span>{analysing ? 'Thinking…' : ready ? 'Ready' : 'Starting'}</span>
+            </div>
+            <div className="cga-engine-lines">
+              {lines.slice(0, settings.multipv).map((line) => (
+                <div className="cga-engine-line" key={line.multipv}>
+                  <span className="cga-line-number">LINE {line.multipv}</span>
+                  <strong>{formatEval(engineScoreForWhite(line.score, chess.turn()))}</strong>
+                  <code>{line.pv.slice(0, 7).join(' ')}</code>
                 </div>
               ))}
-              {!analyses.length && <div style={{ color: 'var(--muted)' }}>None yet</div>}
+              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : 'Engine initialising…'}</div>}
             </div>
-          </div>
-        </section>
+            <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
+          </section>
+
+          <section className="cga-panel cga-moves-panel">
+            <div className="cga-panel-heading">
+              <span>MOVE EXPLORER</span>
+              <span className="cga-count">{analysis?.moves.length || moveSans.length}</span>
+            </div>
+            {analysis ? (
+              <>
+                <div className="cga-move-list">
+                  <button type="button" className={'cga-move-row cga-move-start ' + (reviewIdx === -1 ? 'is-selected' : '')} onClick={goToStart}>
+                    <span>START POSITION</span>
+                    <small>Initial board</small>
+                  </button>
+                  {analysis.moves.map((move, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      className={'cga-move-row ' + (reviewIdx === index ? 'is-selected' : '')}
+                      onClick={() => goToMove(index)}
+                    >
+                      <span className="cga-move-number">{move.moveNumber}{move.color === 'w' ? '.' : '…'}</span>
+                      <strong>{move.san}</strong>
+                      <small style={{ color: CLASSIFICATION_COLORS[move.classification] }}>{CLASSIFICATION_LABELS[move.classification]}</small>
+                    </button>
+                  ))}
+                </div>
+                <div className="cga-move-nav">
+                  <button className="cga-button cga-button-quiet" type="button" onClick={() => goToMove(Math.max(0, reviewIdx - 1))} disabled={reviewIdx <= 0}>← Previous</button>
+                  <button className="cga-button cga-button-quiet" type="button" onClick={() => goToMove(Math.min(analysis.moves.length - 1, reviewIdx + 1))} disabled={reviewIdx >= analysis.moves.length - 1}>Next →</button>
+                </div>
+              </>
+            ) : (
+              <div className="cga-empty-state cga-moves-empty">Import a PGN to see move-by-move classifications, or play through a position on the board.</div>
+            )}
+          </section>
+
+          <section className="cga-panel cga-library-panel">
+            <div className="cga-panel-heading">
+              <span>ANALYSIS LIBRARY</span>
+              <span className="cga-count">{analyses.length}</span>
+            </div>
+            <div className="cga-library-list">
+              {analyses.slice(0, 8).map((item) => (
+                <div className="cga-library-item" key={item.id}>
+                  <button className="cga-library-open" type="button" onClick={() => {
+                    const record: SavedGame = {
+                      id: item.id,
+                      title: item.title,
+                      white: item.white,
+                      black: item.black,
+                      result: item.result,
+                      date: item.date,
+                      pgn: item.pgn,
+                      createdAt: item.createdAt,
+                      analysisId: item.id,
+                    }
+                    loadSavedGame(record)
+                  }}>
+                    <strong>{item.white} <span>vs</span> {item.black}</strong>
+                    <small>{item.date} · {item.accuracy.white}% / {item.accuracy.black}%</small>
+                  </button>
+                  <button className="cga-library-delete" type="button" onClick={() => {
+                    deleteAnalysis(item.id)
+                    setAnalyses(loadAnalyses())
+                  }} aria-label="Delete analysis" title="Delete analysis">×</button>
+                </div>
+              ))}
+              {!analyses.length && <div className="cga-empty-state">Completed reports will be kept here.</div>}
+            </div>
+          </section>
+        </aside>
       </main>
 
       {settingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)' }} onClick={() => setSettingsOpen(false)}>
-          <div className="w-full max-w-md rounded-2xl p-4 space-y-3" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }} onClick={(e) => e.stopPropagation()}>
-            <div className="font-semibold">Settings</div>
-            <label className="block text-sm">Engine depth
-              <input type="number" min={8} max={22} className="w-full mt-1 rounded-lg px-3 py-2 border bg-transparent" style={{ borderColor: 'var(--line)' }} value={settings.engineDepth} onChange={(e) => persistSettings({ ...settings, engineDepth: Number(e.target.value) || 14 })} />
+        <div className="cga-modal-backdrop" role="presentation" onClick={() => setSettingsOpen(false)}>
+          <div className="cga-settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}>
+            <div className="cga-modal-heading">
+              <div>
+                <div className="cga-eyebrow">PREFERENCES</div>
+                <h2 id="settings-title">Studio settings</h2>
+              </div>
+              <button className="cga-icon-button" type="button" onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button>
+            </div>
+            <label className="cga-field-label">
+              Board theme
+              <select className="cga-field" value={settings.boardTheme} onChange={(event) => persistSettings({ ...settings, boardTheme: event.target.value as AppSettings['boardTheme'] })}>
+                <option value="green">Tournament green</option>
+                <option value="brown">Classic wood</option>
+                <option value="blue">Ocean blue</option>
+                <option value="purple">Violet study</option>
+              </select>
             </label>
-            <label className="block text-sm">MultiPV lines
-              <input type="number" min={1} max={5} className="w-full mt-1 rounded-lg px-3 py-2 border bg-transparent" style={{ borderColor: 'var(--line)' }} value={settings.multipv} onChange={(e) => persistSettings({ ...settings, multipv: Number(e.target.value) || 3 })} />
+            <label className="cga-field-label">
+              Piece style
+              <select className="cga-field" value={settings.pieceSet} onChange={(event) => persistSettings({ ...settings, pieceSet: event.target.value as AppSettings['pieceSet'] })}>
+                <option value="classic">Classic</option>
+                <option value="bold">Bold outline</option>
+                <option value="minimal">Minimal</option>
+              </select>
             </label>
-            <label className="block text-sm">Optional AI API key (local only)
-              <input type="password" className="w-full mt-1 rounded-lg px-3 py-2 border bg-transparent" style={{ borderColor: 'var(--line)' }} value={settings.apiKey || ''} onChange={(e) => persistSettings({ ...settings, apiKey: e.target.value })} placeholder="sk-…" />
+            <label className="cga-field-label">
+              Analysis depth <strong className="cga-setting-value">{settings.engineDepth}</strong>
+              <input className="cga-range" type="range" min="8" max="20" step="1" value={settings.engineDepth} onChange={(event) => persistSettings({ ...settings, engineDepth: Number(event.target.value) })} />
+              <small className="cga-field-help">Game review uses a short search budget per move, so long PGNs finish sooner. Higher depth gets a larger budget.</small>
             </label>
-            <button type="button" className="w-full py-2 rounded-lg text-sm font-medium" style={{ background: 'var(--primary)', color: 'var(--primary-ink)' }} onClick={() => setSettingsOpen(false)}>Done</button>
+            <label className="cga-field-label">
+              Engine lines
+              <select className="cga-field" value={settings.multipv} onChange={(event) => persistSettings({ ...settings, multipv: Number(event.target.value) })}>
+                <option value="1">1 best line</option>
+                <option value="2">2 candidate lines</option>
+                <option value="3">3 candidate lines</option>
+                <option value="4">4 candidate lines</option>
+              </select>
+            </label>
+            <div className="cga-settings-note">The lightweight engine runs locally in a background worker. Game saves and reports stay in this browser unless you export them.</div>
+            <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
           </div>
         </div>
       )}
+
+      {toast && <div className="cga-toast" role="status">{toast}</div>}
+      <div className="cga-attribution">CGA · Developed by Arnesh</div>
     </div>
   )
 }

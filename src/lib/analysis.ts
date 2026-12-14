@@ -5,15 +5,12 @@ import { uid as uuidv4 } from './id'
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
-function scoreToCp(score: EngineLine['score'], sideToMove: 'w' | 'b'): number {
-  let cp: number
+function scoreToCp(score: EngineLine['score']): number {
   if (score.type === 'mate') {
     const sign = score.value > 0 ? 1 : -1
-    cp = sign * (10000 - Math.abs(score.value) * 10)
-  } else {
-    cp = score.value
+    return sign * (10000 - Math.abs(score.value) * 10)
   }
-  return sideToMove === 'b' ? -cp : cp
+  return score.value
 }
 
 function classifyMove(loss: number, playedIsBest: boolean, isOnlyMove: boolean, isCaptureOrCheck: boolean): MoveClassification {
@@ -60,7 +57,7 @@ export async function analyseGame(
     const color = replay.turn() as 'w' | 'b'
     const best = linesBefore.find((line) => line.multipv === 1) || linesBefore[0]
     const second = linesBefore.find((line) => line.multipv === 2)
-    const evalBefore = best ? scoreToCp(best.score, color) : 0
+    const evalBefore = best ? scoreToCp(best.score) : 0
     const bestUci = best?.pv[0] || ''
 
     const move = replay.move({
@@ -74,7 +71,7 @@ export async function analyseGame(
     const afterSide = replay.turn() as 'w' | 'b'
     const linesAfter = replay.isGameOver() ? [] : await engine.analysePosition(fenAfter, depth)
     const afterBest = linesAfter.find((line) => line.multipv === 1) || linesAfter[0]
-    let evalAfterRaw = afterBest ? scoreToCp(afterBest.score, afterSide) : 0
+    let evalAfterRaw = afterBest ? scoreToCp(afterBest.score) : 0
     if (replay.isCheckmate()) evalAfterRaw = -10000
 
     const whiteBefore = color === 'w' ? evalBefore : -evalBefore
@@ -82,7 +79,7 @@ export async function analyseGame(
     const playedUci = played.from + played.to + (played.promotion || '')
     const playedIsBest = !!bestUci && playedUci.startsWith(bestUci.slice(0, 4))
     const playerLoss = Math.max(0, color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore)
-    const onlyMove = !second || (best && second && Math.abs(scoreToCp(best.score, color) - scoreToCp(second.score, color)) > 200)
+    const onlyMove = !second || (best && second && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200)
     const isSharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
 
     moves.push({
@@ -107,6 +104,8 @@ export async function analyseGame(
     })
 
     options.onProgress?.(index + 1, history.length)
+    // The next move starts from this exact position. Reuse its evaluation instead
+    // of analysing the same FEN twice; this nearly halves full-game engine work.
     linesBefore = linesAfter
   }
 

@@ -1,55 +1,58 @@
 import type { EngineLine, EngineSettings } from '../types/chess'
 
+type ActiveSearch = {
+  resolve: (lines: EngineLine[]) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+  onDone?: () => void
+}
+
 export class StockfishEngine {
   private worker: Worker | null = null
   private ready = false
   private pending: Map<string, (value: string) => void> = new Map()
   private listeners: Set<(lines: EngineLine[]) => void> = new Set()
   private currentLines: EngineLine[] = []
+  private activeSearch: ActiveSearch | null = null
+  private ignoredBestmoves = 0
   private settings: EngineSettings = {
-    depth: 16,
-    multipv: 3,
-    threads: Math.min(4, typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2),
-    hash: 128,
+    depth: 12,
+    multipv: 2,
+    threads: 1,
+    hash: 64,
   }
   private initPromise: Promise<void> | null = null
 
   async init(): Promise<void> {
     if (this.ready) return
     if (this.initPromise) return this.initPromise
-    this.initPromise = this._doInit()
+    this.initPromise = this._doInit().catch((error) => {
+      this.initPromise = null
+      throw error
+    })
     return this.initPromise
   }
 
   private async _doInit(): Promise<void> {
-    const sources = [
-      '/stockfish.js',
-      'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
-      'https://unpkg.com/stockfish.js@10.0.2/stockfish.js',
-    ]
-    let lastError: unknown
-    for (const src of sources) {
-      try {
-        const res = await fetch(src)
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const code = await res.text()
-        const blob = new Blob([code], { type: 'application/javascript' })
-        const url = URL.createObjectURL(blob)
-        this.worker = new Worker(url)
-        this.worker.onmessage = (e) => this.handleMessage(String(e.data))
-        this.worker.onerror = (err) => console.error('[Stockfish Worker]', err)
-        await this.sendAndWait('uci', 'uciok', 12000)
-        await this.sendAndWait('isready', 'readyok', 8000)
-        this.ready = true
-        this.applySettings()
-        return
-      } catch (e) {
-        lastError = e
-        this.worker?.terminate()
-        this.worker = null
+    try {
+      if (typeof Worker === 'undefined') throw new Error('Web Workers are unavailable in this browser.')
+      this.worker = new Worker('/stockfish-19-lite-single.js')
+      this.worker.onmessage = (event: MessageEvent<string>) => this.handleMessage(String(event.data))
+      this.worker.onerror = (event) => {
+        console.error('[CGA] Stockfish worker error', event)
       }
+
+      await this.sendAndWait('uci', 'uciok', 20000)
+      await this.sendAndWait('isready', 'readyok', 15000)
+      this.ready = true
+      this.applySettings()
+    } catch (error) {
+      this.worker?.terminate()
+      this.worker = null
+      this.ready = false
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error('Stockfish could not start. Check that the engine files were copied into /public. ' + reason)
     }
-    throw new Error('Failed to load Stockfish: ' + String(lastError))
   }
 
   private handleMessage(data: string) {
@@ -61,6 +64,22 @@ export class StockfishEngine {
       }
       return
     }
+
+    if (data.startsWith('bestmove')) {
+      if (this.ignoredBestmoves > 0) {
+        this.ignoredBestmoves -= 1
+        return
+      }
+      const task = this.activeSearch
+      if (task) {
+        clearTimeout(task.timer)
+        this.activeSearch = null
+        task.resolve([...this.currentLines])
+        task.onDone?.()
+      }
+      return
+    }
+
     if (data.startsWith('info ')) this.parseInfo(data)
   }
 
@@ -71,90 +90,134 @@ export class StockfishEngine {
     const scoreMate = line.match(/score mate (-?\d+)/)
     const pvMatch = line.match(/ pv (.+)$/)
     if (!depthMatch || !pvMatch) return
-    const multipv = multipvMatch ? parseInt(multipvMatch[1], 10) : 1
-    const depth = parseInt(depthMatch[1], 10)
+
+    const multipv = multipvMatch ? Number(multipvMatch[1]) : 1
+    const depth = Number(depthMatch[1])
     const pv = pvMatch[1].trim().split(/\s+/)
     let score: EngineLine['score']
-    if (scoreMate) score = { type: 'mate', value: parseInt(scoreMate[1], 10) }
-    else if (scoreCp) score = { type: 'cp', value: parseInt(scoreCp[1], 10) }
+    if (scoreMate) score = { type: 'mate', value: Number(scoreMate[1]) }
+    else if (scoreCp) score = { type: 'cp', value: Number(scoreCp[1]) }
     else return
-    const entry: EngineLine = { multipv, depth, score, pv }
-    const idx = this.currentLines.findIndex((l) => l.multipv === multipv)
-    if (idx >= 0) this.currentLines[idx] = entry
+
+    const nodesMatch = line.match(/nodes (\d+)/)
+    const npsMatch = line.match(/nps (\d+)/)
+    const timeMatch = line.match(/time (\d+)/)
+    const entry: EngineLine = {
+      multipv,
+      depth,
+      score,
+      pv,
+      nodes: nodesMatch ? Number(nodesMatch[1]) : undefined,
+      nps: npsMatch ? Number(npsMatch[1]) : undefined,
+      time: timeMatch ? Number(timeMatch[1]) : undefined,
+    }
+
+    const index = this.currentLines.findIndex((item) => item.multipv === multipv)
+    if (index >= 0) this.currentLines[index] = entry
     else this.currentLines.push(entry)
     this.currentLines.sort((a, b) => a.multipv - b.multipv)
-    this.listeners.forEach((cb) => cb([...this.currentLines]))
+    this.listeners.forEach((listener) => listener([...this.currentLines]))
   }
 
-  private send(cmd: string) {
-    this.worker?.postMessage(cmd)
+  private send(command: string) {
+    this.worker?.postMessage(command)
   }
 
-  private sendAndWait(cmd: string, expect: string, timeoutMs = 8000): Promise<string> {
+  private sendAndWait(command: string, expected: string, timeoutMs = 10000): Promise<string> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(expect)
-        reject(new Error(`Timeout waiting for ${expect}`))
+        this.pending.delete(expected)
+        reject(new Error('Timed out waiting for ' + expected))
       }, timeoutMs)
-      this.pending.set(expect, (v) => {
+      this.pending.set(expected, (value) => {
         clearTimeout(timer)
-        resolve(v)
+        resolve(value)
       })
-      this.send(cmd)
+      this.send(command)
+    })
+  }
+
+  private async stopActiveSearch(): Promise<void> {
+    const task = this.activeSearch
+    if (!task) {
+      this.send('stop')
+      return
+    }
+
+    await new Promise<void>((resolve) => {
+      const fallback = setTimeout(() => {
+        if (this.activeSearch === task) {
+          this.activeSearch = null
+          this.ignoredBestmoves += 1
+        }
+        resolve()
+      }, 1800)
+
+      task.onDone = () => {
+        clearTimeout(fallback)
+        resolve()
+      }
+      this.send('stop')
     })
   }
 
   applySettings(settings?: Partial<EngineSettings>) {
     if (settings) this.settings = { ...this.settings, ...settings }
+    this.settings.depth = Math.max(6, Math.min(24, Math.floor(this.settings.depth || 12)))
+    this.settings.multipv = Math.max(1, Math.min(4, Math.floor(this.settings.multipv || 2)))
+    this.settings.hash = 64
     if (!this.ready) return
-    this.send(`setoption name MultiPV value ${this.settings.multipv}`)
-    this.send(`setoption name Threads value ${this.settings.threads}`)
-    this.send(`setoption name Hash value ${this.settings.hash}`)
+    this.send('setoption name MultiPV value ' + this.settings.multipv)
+    this.send('setoption name Hash value ' + this.settings.hash)
   }
 
   async analysePosition(fen: string, depth?: number): Promise<EngineLine[]> {
     if (!this.ready) await this.init()
+    await this.stopActiveSearch()
     this.currentLines = []
-    const d = depth ?? this.settings.depth
-    this.send('stop')
-    this.send(`position fen ${fen}`)
-    this.send(`go depth ${d}`)
-    return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        this.send('stop')
-        resolve([...this.currentLines])
-      }, Math.max(12000, d * 1200))
-      const check = () => {
-        const best = this.currentLines.find((l) => l.multipv === 1)
-        if (best && best.depth >= d) {
-          clearTimeout(timeout)
+    const targetDepth = Math.max(6, Math.min(24, Math.floor(depth ?? this.settings.depth)))
+
+    return new Promise((resolve, reject) => {
+      const task: ActiveSearch = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          if (this.activeSearch !== task) return
+          this.activeSearch = null
+          this.ignoredBestmoves += 1
           this.send('stop')
-          resolve([...this.currentLines])
-        } else setTimeout(check, 50)
+          reject(new Error('Stockfish analysis timed out at depth ' + targetDepth + '. Try a lower depth.'))
+          task.onDone?.()
+        }, Math.max(25000, targetDepth * 1800)),
       }
-      check()
+      this.activeSearch = task
+      this.send('position fen ' + fen)
+      this.send('go depth ' + targetDepth)
     })
   }
 
   startInfinite(fen: string) {
     if (!this.ready) return
-    this.currentLines = []
-    this.send('stop')
-    this.send(`position fen ${fen}`)
-    this.send('go infinite')
+    void this.stopActiveSearch().then(() => {
+      if (!this.ready) return
+      this.currentLines = []
+      this.send('position fen ' + fen)
+      this.send('go infinite')
+    })
   }
 
   stop() {
     this.send('stop')
   }
 
-  onUpdate(cb: (lines: EngineLine[]) => void) {
-    this.listeners.add(cb)
-    return () => this.listeners.delete(cb)
+  onUpdate(callback: (lines: EngineLine[]) => void) {
+    this.listeners.add(callback)
+    return () => this.listeners.delete(callback)
   }
 }
 
 let engineInstance: StockfishEngine | null = null
+
 export function getEngine(): StockfishEngine {
   if (!engineInstance) engineInstance = new StockfishEngine()
   return engineInstance

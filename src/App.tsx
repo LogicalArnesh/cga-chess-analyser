@@ -38,6 +38,17 @@ function safeFileName(value: string) {
   return value.trim().replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || 'CGA-game'
 }
 
+function getPositionResult(fen: string) {
+  try {
+    const game = new Chess(fen)
+    if (game.isCheckmate()) return game.turn() === 'w' ? '0-1' : '1-0'
+    if (game.isDraw()) return '1/2-1/2'
+  } catch {
+    // Keep an unfinished/invalid position unscored rather than guessing.
+  }
+  return '*'
+}
+
 function buildPgn(sans: string[], white: string, black: string, result: string, startFen: string) {
   const game = new Chess(startFen)
   const today = new Date().toISOString().slice(0, 10).replace(/-/g, '.')
@@ -260,21 +271,22 @@ export default function App() {
   }
 
   function currentPgn() {
-    const result = analysis && cursor === moveSans.length ? analysis.result : '*'
+    const result = analysis && cursor === moveSans.length ? analysis.result : getPositionResult(fen)
     return buildPgn(moveSans.slice(0, cursor), whiteName, blackName, result, startFen)
   }
 
   function saveCurrentGame() {
     try {
-      const pgn = currentPgn()
+      // A reviewed analysis is saved as the complete game, not just the selected half-move.
+      const pgn = analysis?.pgn || currentPgn()
       const today = new Date().toISOString().slice(0, 10)
       const record: SavedGame = {
         id: gameId,
         title: (whiteName || 'White') + ' vs ' + (blackName || 'Black'),
         white: whiteName || 'White',
         black: blackName || 'Black',
-        result: analysis && cursor === moveSans.length ? analysis.result : '*',
-        date: today,
+        result: analysis?.result || getPositionResult(fen),
+        date: analysis?.date || today,
         pgn,
         createdAt: Date.now(),
         analysisId: analysis?.id,

@@ -7,6 +7,8 @@ export function useEngine(settings?: Partial<EngineSettings>) {
   const [ready, setReady] = useState(false)
   const [lines, setLines] = useState<EngineLine[]>([])
   const [analysing, setAnalysing] = useState(false)
+  const throttleRef = useRef<number | null>(null)
+  const pendingLines = useRef<EngineLine[]>([])
 
   useEffect(() => {
     const engine = getEngine()
@@ -17,20 +19,26 @@ export function useEngine(settings?: Partial<EngineSettings>) {
         if (settings) engine.applySettings(settings)
         setReady(true)
       })
-      .catch((err) => {
-        console.error('[CGA] Engine init failed', err)
-      })
-    const unsub = engine.onUpdate((l) => setLines(l))
+      .catch((err) => console.error('[CGA] Engine init failed', err))
+
+    const unsub = engine.onUpdate((l) => {
+      pendingLines.current = l
+      if (throttleRef.current != null) return
+      throttleRef.current = window.setTimeout(() => {
+        throttleRef.current = null
+        setLines([...pendingLines.current])
+      }, 120)
+    })
     return () => {
       unsub()
       engine.stop()
+      if (throttleRef.current) window.clearTimeout(throttleRef.current)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
-    if (ready && settings) {
-      engineRef.current?.applySettings(settings)
-    }
+    if (ready && settings) engineRef.current?.applySettings(settings)
   }, [settings, ready])
 
   const analyse = useCallback(async (fen: string, depth?: number) => {
@@ -55,13 +63,5 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     setAnalysing(false)
   }, [])
 
-  return {
-    ready,
-    lines,
-    analysing,
-    analyse,
-    startInfinite,
-    stop,
-    engine: engineRef
-  }
+  return { ready, lines, analysing, analyse, startInfinite, stop, engine: engineRef }
 }

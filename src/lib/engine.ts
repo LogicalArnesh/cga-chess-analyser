@@ -46,6 +46,17 @@ export class StockfishEngine {
       this.worker.onmessage = (event: MessageEvent<string>) => this.handleMessage(String(event.data))
       this.worker.onerror = (event) => {
         console.error('[CGA] Stockfish worker error', event)
+        const error = new Error('The Stockfish worker stopped unexpectedly. Reload the page and try again.')
+        const finite = this.activeSearch
+        if (finite) {
+          clearTimeout(finite.timer)
+          this.activeSearch = null
+          finite.reject(error)
+          finite.onDone?.()
+        }
+        this.infiniteSearch?.onDone?.()
+        this.infiniteSearch = null
+        this.ready = false
       }
 
       await this.sendAndWait('uci', 'uciok', 20000)
@@ -196,14 +207,22 @@ export class StockfishEngine {
     this.send('setoption name Hash value ' + this.settings.hash)
   }
 
-  async analysePosition(fen: string, depth?: number): Promise<EngineLine[]> {
+  async analysePosition(fen: string, depth?: number, movetimeMs?: number): Promise<EngineLine[]> {
     if (!this.ready) await this.init()
     this.infiniteRequest += 1
     await this.stopActiveSearch()
     this.currentLines = []
+
     const targetDepth = Math.max(6, Math.min(24, Math.floor(depth ?? this.settings.depth)))
+    const timeLimit = movetimeMs == null
+      ? undefined
+      : Math.max(80, Math.min(1500, Math.floor(movetimeMs)))
 
     return new Promise((resolve, reject) => {
+      const timeoutMs = timeLimit == null
+        ? Math.max(25000, targetDepth * 1800)
+        : timeLimit + 8000
+
       const task: ActiveSearch = {
         resolve,
         reject,
@@ -212,13 +231,13 @@ export class StockfishEngine {
           this.activeSearch = null
           this.ignoredBestmoves += 1
           this.send('stop')
-          reject(new Error('Stockfish analysis timed out at depth ' + targetDepth + '. Try a lower depth.'))
+          reject(new Error('Stockfish did not finish this position in time. Try reducing the analysis depth.'))
           task.onDone?.()
-        }, Math.max(25000, targetDepth * 1800)),
+        }, timeoutMs),
       }
       this.activeSearch = task
       this.send('position fen ' + fen)
-      this.send('go depth ' + targetDepth)
+      this.send('go depth ' + targetDepth + (timeLimit == null ? '' : ' movetime ' + timeLimit))
     })
   }
 

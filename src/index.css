@@ -2,38 +2,84 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@450;500;600&family=Outfit:wght@400;500;600;700&display=swap');
 
 :root {
   color-scheme: dark;
+  --bg: #0a0f0d;
+  --surface: #121a16;
+  --surface2: #1a2420;
+  --line: #2d3d35;
+  --fg: #f0f7f2;
+  --muted: #9bb0a3;
+  --primary: #2dd27a;
+  --primary-ink: #042014;
+  --warn: #f0a84a;
+  --danger: #f07160;
+  --board-light: #f3e6c8;
+  --board-dark: #5f8a5c;
+  --board-ink: #152018;
+  --arrow: #22c55e;
+  --arrow-alt: #38bdf8;
 }
 
 html, body, #root {
   height: 100%;
   margin: 0;
-  padding: 0;
-  background: #0f172a;
-}
-
-body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Outfit', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-.custom-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-.custom-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
+* { box-sizing: border-box; }
+
+.custom-scroll::-webkit-scrollbar { width: 8px; }
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 3px;
-}
-.custom-scroll::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #3a4d43;
+  border-radius: 4px;
 }
 
-.cg-wrap {
-  border-radius: 12px;
+.btn {
+  min-height: 42px;
+  border-radius: 10px;
+  background: var(--surface2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  padding: 0.5rem 0.9rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn:hover { border-color: var(--primary); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: transparent;
+  font-weight: 600;
+}
+.field {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.875rem;
+}
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.9rem;
+}
+.panel-title {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 0.6rem;
 }

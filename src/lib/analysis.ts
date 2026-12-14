@@ -34,9 +34,18 @@ function winPercent(cp: number) {
 
 export async function analyseGame(
   pgn: string,
-  options: { depth?: number; multipv?: number; onProgress?: (current: number, total: number) => void } = {},
+  options: {
+    depth?: number
+    multipv?: number
+    movetimeMs?: number
+    onProgress?: (current: number, total: number) => void
+  } = {},
 ): Promise<GameAnalysis> {
-  const depth = options.depth ?? 12
+  const depth = Math.max(8, Math.min(20, Math.floor(options.depth ?? 12)))
+  const requestedMultiPv = Math.max(1, Math.min(4, Math.floor(options.multipv ?? 2)))
+  // A bounded search budget prevents full-depth searches from multiplying across long games.
+  const moveTime = options.movetimeMs ?? Math.max(120, Math.min(300, depth * 15))
+
   const chess = new Chess()
   chess.loadPgn(pgn)
   const headers = chess.header()
@@ -46,11 +55,14 @@ export async function analyseGame(
   const startFen = headers.FEN || START_FEN
   const engine = getEngine()
   await engine.init()
-  engine.applySettings({ depth, multipv: options.multipv ?? 2 })
+  // Two lines are enough to compare candidate moves without slowing every position with 3–4 lines.
+  engine.applySettings({ depth, multipv: 2 })
 
   const replay = new Chess(startFen)
   const moves: AnalyzedMove[] = []
-  let linesBefore = replay.isGameOver() ? [] : await engine.analysePosition(replay.fen(), depth)
+  let linesBefore = replay.isGameOver()
+    ? []
+    : await engine.analysePosition(replay.fen(), depth, moveTime)
 
   for (let index = 0; index < history.length; index++) {
     const played = history[index]
@@ -69,7 +81,9 @@ export async function analyseGame(
 
     const fenAfter = replay.fen()
     const afterSide = replay.turn() as 'w' | 'b'
-    const linesAfter = replay.isGameOver() ? [] : await engine.analysePosition(fenAfter, depth)
+    const linesAfter = replay.isGameOver()
+      ? []
+      : await engine.analysePosition(fenAfter, depth, moveTime)
     const afterBest = linesAfter.find((line) => line.multipv === 1) || linesAfter[0]
     let evalAfterRaw = afterBest ? scoreToCp(afterBest.score) : 0
     if (replay.isCheckmate()) evalAfterRaw = -10000
@@ -77,9 +91,11 @@ export async function analyseGame(
     const whiteBefore = color === 'w' ? evalBefore : -evalBefore
     const whiteAfter = afterSide === 'w' ? evalAfterRaw : -evalAfterRaw
     const playedUci = played.from + played.to + (played.promotion || '')
-    const playedIsBest = !!bestUci && playedUci.startsWith(bestUci.slice(0, 4))
+    const playedIsBest = !!bestUci && playedUci === bestUci
+    // Missing MultiPV output is not proof that a move was the only legal candidate.
+    const onlyMove = !!best && !!second
+      && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200
     const playerLoss = Math.max(0, color === 'w' ? whiteBefore - whiteAfter : whiteAfter - whiteBefore)
-    const onlyMove = !second || (best && second && Math.abs(scoreToCp(best.score) - scoreToCp(second.score)) > 200)
     const isSharp = !!(played.captured || String(played.san).includes('+') || String(played.san).includes('#'))
 
     moves.push({
@@ -93,8 +109,8 @@ export async function analyseGame(
       evalBefore: Math.round(whiteBefore),
       evalAfter: Math.round(whiteAfter),
       evalChange: Math.round(whiteAfter - whiteBefore),
-      classification: index < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, !!onlyMove, isSharp),
-      depth,
+      classification: index < 8 && playerLoss < 35 ? 'book' : classifyMove(playerLoss, playedIsBest, onlyMove, isSharp),
+      depth: best?.depth || depth,
       pv: best?.pv,
       isCheck: !!played.san.includes('+'),
       isCheckmate: !!played.san.includes('#'),
@@ -106,6 +122,9 @@ export async function analyseGame(
     options.onProgress?.(index + 1, history.length)
     linesBefore = linesAfter
   }
+
+  // Restore the live-analysis line count selected in settings.
+  engine.applySettings({ depth, multipv: requestedMultiPv })
 
   const stats = { white: emptyStats(), black: emptyStats() }
   const losses = { white: [] as number[], black: [] as number[] }

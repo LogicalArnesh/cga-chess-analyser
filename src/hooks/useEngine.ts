@@ -35,7 +35,7 @@ export function useEngine(settings?: Partial<EngineSettings>) {
       throttleRef.current = setTimeout(() => {
         throttleRef.current = null
         if (active) setLines([...pendingLines.current])
-      }, 140)
+      }, 60)
     })
 
     return () => {

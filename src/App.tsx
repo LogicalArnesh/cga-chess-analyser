@@ -152,18 +152,35 @@ export default function App() {
     ? analysis.moves[reviewIdx + 1]?.bestMove || lines[0]?.pv?.[0] || ''
     : lines[0]?.pv?.[0] || ''
 
+  // Convert and validate the engine's top UCI move against the exact board position.
+  // This also prevents a stale MultiPV line from drawing an illegal arrow after navigation.
+  const bestMoveSan = useMemo(() => {
+    if (!bestUci || bestUci.length < 4) return ''
+    const match = bestUci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+    if (!match) return ''
+    try {
+      const position = new Chess(fen)
+      const move = position.move({
+        from: match[1].toLowerCase() as Square,
+        to: match[2].toLowerCase() as Square,
+        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+      })
+      return move?.san || ''
+    } catch {
+      return ''
+    }
+  }, [fen, bestUci])
+
+  // Only the top-ranked engine line is the recommended move.
+  // MultiPV alternatives stay in analysis data, but are not drawn as competing arrows.
   const arrows = useMemo(() => {
-    if (!showArrows) return []
-    const result: { from: string; to: string; color?: string }[] = []
-    if (bestUci && bestUci.length >= 4) {
-      result.push({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), color: '#a8e36b' })
-    }
-    const alternative = lines[1]?.pv?.[0]
-    if (alternative && alternative.length >= 4) {
-      result.push({ from: alternative.slice(0, 2), to: alternative.slice(2, 4), color: '#67c7e8' })
-    }
-    return result
-  }, [bestUci, lines, showArrows])
+    if (!showArrows || !bestMoveSan) return []
+    return [{
+      from: bestUci.slice(0, 2),
+      to: bestUci.slice(2, 4),
+      color: '#a8e36b',
+    }]
+  }, [bestUci, bestMoveSan, showArrows])
 
   const lastMove = useMemo(() => {
     if (currentMove?.uci && currentMove.uci.length >= 4) {
@@ -647,6 +664,28 @@ export default function App() {
               <button className="cga-icon-button" type="button" onClick={() => setOrientation((value) => value === 'white' ? 'black' : 'white')} title="Flip board" aria-label="Flip board">⇅</button>
               <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle engine arrows" aria-label="Toggle engine arrows">↗</button>
             </div>
+          </div>
+
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              margin: '0 0 12px',
+              padding: '10px 13px',
+              border: '1px solid rgba(168,227,107,.22)',
+              borderRadius: 10,
+              background: 'rgba(168,227,107,.07)',
+              minHeight: 42,
+            }}
+          >
+            <span style={{ color: '#a8e36b', fontSize: 10, fontWeight: 800, letterSpacing: '1.1px' }}>ENGINE BEST</span>
+            <strong style={{ color: '#f0f4e9', fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>
+              {bestMoveSan || (analysing ? 'Calculating…' : ready ? '—' : 'Starting…')}
+            </strong>
+            <span style={{ color: '#91a091', fontSize: 11, marginLeft: 'auto' }}>Green arrow = top move</span>
           </div>
 
           <div className="cga-board-stage">

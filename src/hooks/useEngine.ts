@@ -66,6 +66,8 @@ export function useEngine(settings?: Partial<EngineSettings>) {
   }, [])
 
   const startInfinite = useCallback((fen: string) => {
+    // Clear the previous position's candidate lines before a new search starts.
+    setLines([])
     engineRef.current?.startInfinite(fen)
     setAnalysing(true)
   }, [])

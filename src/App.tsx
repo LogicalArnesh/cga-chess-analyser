@@ -122,7 +122,7 @@ export default function App() {
       if (busy) stop()
       return
     }
-    const timeout = window.setTimeout(() => startInfinite(history[cursor] || START), 130)
+    const timeout = window.setTimeout(() => startInfinite(history[cursor] || START), 45)
     return () => {
       window.clearTimeout(timeout)
       stop()
@@ -834,7 +834,7 @@ export default function App() {
             <label className="cga-field-label">
               Analysis depth <strong className="cga-setting-value">{settings.engineDepth}</strong>
               <input className="cga-range" type="range" min="8" max="20" step="1" value={settings.engineDepth} onChange={(event) => persistSettings({ ...settings, engineDepth: Number(event.target.value) })} />
-              <small className="cga-field-help">Higher depth can take longer, especially on low-power devices.</small>
+              <small className="cga-field-help">Game review uses a short search budget per move, so long PGNs finish sooner. Higher depth gets a larger budget.</small>
             </label>
             <label className="cga-field-label">
               Engine lines

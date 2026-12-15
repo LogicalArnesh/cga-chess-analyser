@@ -14,6 +14,10 @@ export function useEngine(settings?: Partial<EngineSettings>) {
 
   useEffect(() => {
     let active = true
+    setReady(false)
+    setError('')
+    setLines([])
+    setAnalysing(false)
     const engine = getEngine(engineBuild)
     engineRef.current = engine
 
@@ -25,7 +29,10 @@ export function useEngine(settings?: Partial<EngineSettings>) {
       })
       .catch((reason: unknown) => {
         if (!active) return
-        setError(reason instanceof Error ? reason.message : 'Engine failed to initialize.')
+        const detail = reason instanceof Error ? reason.message : 'Engine failed to initialize.'
+        setError(engineBuild === 'full'
+          ? detail + ' Switch to Stockfish Lite in Settings if this browser cannot load the Full engine.'
+          : detail)
         setReady(false)
       })
 

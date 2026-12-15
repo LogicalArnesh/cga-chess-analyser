@@ -22,6 +22,7 @@ import type { AnalyzedMove, EngineLine, GameAnalysis, SavedGame } from './types/
 import { uid } from './lib/id'
 import { CLASSIFICATION_LABELS, type MoveClassification } from './types/chess'
 import { ClassificationBadge } from './components/ClassificationBadge'
+import { detectFenInput, parseChessComArchiveUrl, pgnGameLabel, splitPgnGames } from './lib/chess-import'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const SAMPLE = '[Event "CGA Training Game"]\n[White "Player One"]\n[Black "Player Two"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0'
@@ -75,8 +76,12 @@ export default function App() {
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const engineSettings = useMemo(
-    () => ({ depth: settings.engineDepth, multipv: settings.multipv }),
-    [settings.engineDepth, settings.multipv],
+    () => ({
+      depth: settings.engineDepth,
+      multipv: settings.multipv,
+      engineBuild: settings.engineBuild,
+    }),
+    [settings.engineDepth, settings.multipv, settings.engineBuild],
   )
   const { ready, error: engineError, lines, analysing, startInfinite, stop } = useEngine(engineSettings)
 
@@ -90,6 +95,7 @@ export default function App() {
   const [progress, setProgress] = useState({ current: 0, total: 0 })
   const [orientation, setOrientation] = useState<'white' | 'black'>('white')
   const [pgnText, setPgnText] = useState('')
+  const [selectedPgnIndex, setSelectedPgnIndex] = useState(0)
   const [error, setError] = useState('')
   const [san, setSan] = useState('')
   const [boardSize, setBoardSize] = useState(520)
@@ -105,6 +111,13 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
+  const archiveImport = useMemo(() => parseChessComArchiveUrl(pgnText), [pgnText])
+  const pgnGames = useMemo(
+    () => fenImport.matched || archiveImport ? [] : splitPgnGames(pgnText),
+    [pgnText, fenImport, archiveImport],
+  )
 
   useEffect(() => {
     setAnalyses(loadAnalyses())
@@ -455,19 +468,20 @@ export default function App() {
     try {
       const text = await file.text()
       setPgnText(text)
+      setSelectedPgnIndex(0)
       setError('')
-      showToast('PGN loaded — run analysis when ready')
+      showToast('File loaded — CGA will detect PGN or FEN when you analyse it')
     } catch {
-      setError('Could not read that file. Please choose a valid .pgn or .txt file.')
+      setError('Could not read that file. Please choose a valid .pgn, .fen or .txt file.')
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
 
   async function runAnalysis() {
-    const pgn = pgnText.trim()
-    if (!pgn) {
-      setError('Paste a PGN or import a .pgn file first. You can load the sample game to try the report.')
+    const pastedInput = pgnText.trim()
+    if (!pastedInput) {
+      setError('Paste a Chess.com PGN, a FEN position, or a public monthly archive URL, or upload a .pgn/.fen file.')
       return
     }
     setBusy(true)
@@ -475,9 +489,55 @@ export default function App() {
     setProgress({ current: 0, total: 1 })
     stop()
     try {
-      const result = await analyseGame(pgn, {
+      let sourceText = pastedInput
+      const archive = parseChessComArchiveUrl(sourceText)
+      if (archive) {
+        showToast('Fetching the public Chess.com archive…')
+        const params = new URLSearchParams({
+          username: archive.username,
+          year: String(archive.year),
+          month: String(archive.month),
+        })
+        const response = await fetch('/api/chess-com-archive?' + params.toString())
+        const payload = await response.json().catch(() => ({})) as { pgn?: string; error?: string }
+        if (!response.ok || !payload.pgn) {
+          throw new Error(payload.error || 'Could not import that Chess.com archive.')
+        }
+        sourceText = payload.pgn
+        setPgnText(sourceText)
+        setSelectedPgnIndex(0)
+        const archiveGames = splitPgnGames(sourceText)
+        if (archiveGames.length > 1) {
+          showToast('Imported ' + archiveGames.length + ' games — choose one below, then analyse again')
+          return
+        }
+      }
+
+      const detectedFen = detectFenInput(sourceText)
+      if (detectedFen.matched) {
+        if ('error' in detectedFen) throw new Error(detectedFen.error)
+        const position = new Chess(detectedFen.fen)
+        const canonicalFen = position.fen()
+        setStartFen(canonicalFen)
+        setHistory([canonicalFen])
+        setMoveSans([])
+        setCursor(0)
+        setAnalysis(null)
+        setReviewIdx(-1)
+        setGameId(uid())
+        setProgress({ current: 1, total: 1 })
+        showToast('FEN position loaded — Stockfish is analysing this position')
+        return
+      }
+
+      const games = splitPgnGames(sourceText)
+      if (!games.length) throw new Error('No PGN games were found in that input.')
+      const gameIndex = archive ? 0 : Math.min(selectedPgnIndex, games.length - 1)
+      const selectedPgn = games[gameIndex]
+      const result = await analyseGame(selectedPgn, {
         depth: settings.engineDepth,
         multipv: settings.multipv,
+        engineBuild: settings.engineBuild,
         onProgress: (current, total) => setProgress({ current, total }),
       })
       const whiteOverride = whiteName.trim()
@@ -541,7 +601,15 @@ export default function App() {
 
         <div className="cga-engine-status" title={engineError || 'Local Stockfish analysis engine'}>
           <span className={'cga-status-dot ' + (ready ? 'is-ready' : engineError ? 'has-error' : '')} />
-          <span>{ready ? 'STOCKFISH 19 READY' : engineError ? 'ENGINE OFFLINE' : 'STARTING ENGINE'}</span>
+          <span>
+            {ready
+              ? 'STOCKFISH 19 ' + (settings.engineBuild === 'full' ? 'FULL' : 'LITE') + ' READY'
+              : engineError
+                ? 'ENGINE OFFLINE'
+                : settings.engineBuild === 'full'
+                  ? 'LOADING FULL ENGINE · ~94 MB'
+                  : 'STARTING LITE ENGINE'}
+          </span>
           <span className="cga-status-divider">/</span>
           <span className="cga-status-muted">LOCAL ANALYSIS</span>
         </div>
@@ -556,7 +624,7 @@ export default function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pgn,.txt,text/plain"
+        accept=".pgn,.txt,.fen,text/plain"
         className="cga-visually-hidden"
         onChange={(event) => importFile(event.target.files?.[0])}
       />
@@ -594,6 +662,38 @@ export default function App() {
               placeholder={'Paste a complete PGN here…\n\nExample: 1. e4 e5 2. Nf3 Nc6'}
               spellCheck={false}
             />
+            <div className="cga-input-help">
+              Paste Chess.com PGN, a FEN position, or a public monthly PGN archive URL. Upload .pgn, .fen or .txt files too.
+            </div>
+            {fenImport.matched && (
+              <div className={ 'cga-inline-' + ('error' in fenImport ? 'error' : 'warning') }>
+                {'error' in fenImport
+                  ? fenImport.error
+                  : 'FEN position detected. This gives one board position, not the move history; live Stockfish analysis will show its evaluation and best move.'}
+              </div>
+            )}
+            {archiveImport && (
+              <div className="cga-inline-warning">
+                Chess.com archive detected: {archiveImport.username} · {archiveImport.year}/{String(archiveImport.month).padStart(2, '0')}. CGA will fetch the public monthly PGN when you analyse.
+              </div>
+            )}
+            {!fenImport.matched && pgnGames.length > 1 && (
+              <>
+                <div className="cga-inline-warning">Found {pgnGames.length} games in this Chess.com bulk PGN. Select which game to analyse.</div>
+                <label className="cga-field-label">
+                  Game to analyse
+                  <select
+                    className="cga-field"
+                    value={Math.min(selectedPgnIndex, pgnGames.length - 1)}
+                    onChange={(event) => setSelectedPgnIndex(Number(event.target.value))}
+                  >
+                    {pgnGames.map((game, index) => (
+                      <option key={index} value={index}>{pgnGameLabel(game, index)}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
             <div className="cga-button-row">
               <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={runAnalysis} disabled={busy}>
                 {busy ? 'Analysing ' + progress.current + '/' + progress.total : 'Analyse game'}
@@ -808,8 +908,8 @@ export default function App() {
             </div>
             <div className="cga-engine-bar"><i style={{ width: evalBar + '%' }} /></div>
             <div className="cga-engine-subline">
-              <span><i className="cga-live-dot" /> Stockfish 19 Lite</span>
-              <span>{analysing ? 'Thinking…' : ready ? 'Ready' : 'Starting'}</span>
+              <span><i className="cga-live-dot" /> Stockfish 19 {settings.engineBuild === 'full' ? 'Full · single-thread' : 'Lite · single-thread'}</span>
+              <span>{analysing ? 'Thinking…' : ready ? 'Ready' : settings.engineBuild === 'full' ? 'Loading ~94 MB…' : 'Starting'}</span>
             </div>
             <div className="cga-engine-lines">
               {lines.slice(0, settings.multipv).map((line) => (
@@ -819,7 +919,7 @@ export default function App() {
                   <code>{line.pv.slice(0, 7).join(' ')}</code>
                 </div>
               ))}
-              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : 'Engine initialising…'}</div>}
+              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : settings.engineBuild === 'full' ? 'Loading the Full neural network. First load can take longer…' : 'Engine initialising…'}</div>}
             </div>
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>
@@ -958,6 +1058,21 @@ export default function App() {
               </select>
             </label>
             <label className="cga-field-label">
+              Engine build
+              <select
+                className="cga-field"
+                value={settings.engineBuild}
+                disabled={busy}
+                onChange={(event) => persistSettings({ ...settings, engineBuild: event.target.value as AppSettings['engineBuild'] })}
+              >
+                <option value="lite">Stockfish 19 Lite · fast · ~1.7 MB</option>
+                <option value="full">Stockfish 19 Full · stronger · ~94 MB</option>
+              </select>
+              <small className="cga-field-help">
+                Full is downloaded only when selected. Its first load is about 94 MB; the browser can cache it for later visits. Both choices are single-threaded, so no special browser isolation headers are required. Engine changes are locked while a game review is running.
+              </small>
+            </label>
+            <label className="cga-field-label">
               Analysis depth <strong className="cga-setting-value">{settings.engineDepth}</strong>
               <input className="cga-range" type="range" min="8" max="20" step="1" value={settings.engineDepth} onChange={(event) => persistSettings({ ...settings, engineDepth: Number(event.target.value) })} />
               <small className="cga-field-help">Game review uses a short search budget per move, so long PGNs finish sooner. Higher depth gets a larger budget.</small>
@@ -971,7 +1086,12 @@ export default function App() {
                 <option value="4">4 candidate lines</option>
               </select>
             </label>
-            <div className="cga-settings-note">The lightweight engine runs locally in a background worker. Game saves and reports stay in this browser unless you export them.</div>
+            <div className="cga-settings-note">
+    {settings.engineBuild === 'full'
+      ? 'Full Stockfish 19 uses its larger neural network for stronger analysis. The first load downloads about 94 MB; keep this tab open until the engine reports READY. It runs locally in a single-threaded worker.'
+      : 'Lite Stockfish 19 starts quickly and downloads about 1.7 MB. Choose Full above for the larger neural network when you want stronger local analysis.'}
+    {' '}Game analysis and position evaluation run locally in your browser.
+  </div>
             <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
           </div>
         </div>

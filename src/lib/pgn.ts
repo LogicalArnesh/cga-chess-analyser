@@ -1,11 +1,14 @@
 import { Chess } from 'chess.js'
 import { downloadBlob } from './download'
 import type { GameAnalysis } from '../types/chess'
+import { cleanPgnForMainline, splitPgnGames } from './chess-import'
 
 export function parsePgn(pgn: string): { ok: true; headers: Record<string, string>; moves: string[] } | { ok: false; error: string } {
   try {
+    const games = splitPgnGames(pgn)
+    if (games.length !== 1) return { ok: false, error: 'This file contains multiple games. Choose one game before parsing.' }
     const chess = new Chess()
-    chess.loadPgn(pgn)
+    chess.loadPgn(cleanPgnForMainline(games[0]), { strict: false })
     const headers = chess.header() as Record<string, string>
     const moves = chess.history()
     return { ok: true, headers, moves }

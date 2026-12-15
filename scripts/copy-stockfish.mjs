@@ -6,24 +6,33 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const packageBin = join(root, 'node_modules', 'stockfish', 'bin')
 const packageRoot = join(root, 'node_modules', 'stockfish')
 const publicDir = join(root, 'public')
-const engineName = 'stockfish-19-lite-single'
-const required = [
-  engineName + '.js',
-  engineName + '.wasm',
+
+const engines = [
+  {
+    label: 'Lite · single-threaded',
+    name: 'stockfish-19-lite-single',
+  },
+  {
+    label: 'Full · single-threaded',
+    name: 'stockfish-19-single',
+  },
 ]
 
 mkdirSync(publicDir, { recursive: true })
 
-for (const filename of required) {
-  const source = join(packageBin, filename)
-  if (!existsSync(source)) {
-    throw new Error(
-      'Stockfish asset missing: ' + source +
-      '. Ensure the stockfish@19.0.2 dependency installed correctly.'
-    )
+for (const engine of engines) {
+  for (const extension of ['js', 'wasm']) {
+    const filename = engine.name + '.' + extension
+    const source = join(packageBin, filename)
+    if (!existsSync(source)) {
+      throw new Error(
+        'Stockfish asset missing: ' + source +
+        '. Ensure the pinned stockfish@19.0.2 dependency installed correctly.'
+      )
+    }
+    copyFileSync(source, join(publicDir, filename))
+    process.stdout.write('[CGA] Copied ' + engine.label + ': ' + filename + '\n')
   }
-  copyFileSync(source, join(publicDir, filename))
-  process.stdout.write('[CGA] Copied ' + filename + '\n')
 }
 
 const licenseSource = join(packageRoot, 'Copying.txt')

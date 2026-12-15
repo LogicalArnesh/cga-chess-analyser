@@ -255,6 +255,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .cga-setting-value { align-self: flex-end; margin-top: -24px; color: var(--primary); font-family: ui-monospace, monospace; }
 .cga-range { width: 100%; accent-color: var(--primary); }
 .cga-field-help { color: var(--muted-2); font-size: 8px; font-weight: 500; }
+.cga-input-help { margin: 7px 0 4px; color: var(--muted-2); font-size: 9px; line-height: 1.5; }
 .cga-settings-note { margin: 15px 0; padding: 11px; border: 1px solid rgba(168,227,107,.13); border-radius: 8px; color: var(--muted); background: rgba(168,227,107,.04); font-size: 9px; line-height: 1.6; }
 .cga-toast { position: fixed; right: 20px; bottom: 20px; z-index: 80; max-width: calc(100vw - 40px); padding: 11px 15px; border: 1px solid rgba(168,227,107,.34); border-radius: 9px; color: #e7f5de; background: #1c2b1d; box-shadow: var(--shadow); font-size: 10px; font-weight: 750; }
 .cga-attribution { padding: 10px 16px 18px; color: var(--muted-2); text-align: center; font-size: 8px; }

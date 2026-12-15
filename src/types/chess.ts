@@ -40,6 +40,7 @@ export interface GameAnalysis {
   result: string
   date: string
   pgn: string
+  engineBuild?: EngineBuild
   moves: AnalyzedMove[]
   accuracy: { white: number; black: number }
   stats: { white: MoveStats; black: MoveStats }
@@ -60,7 +61,10 @@ export interface MoveStats {
   missed: number
 }
 
+export type EngineBuild = 'lite' | 'full'
+
 export interface EngineSettings {
+  engineBuild?: EngineBuild
   depth: number
   multipv: number
   threads: number

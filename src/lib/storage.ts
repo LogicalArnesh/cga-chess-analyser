@@ -1,4 +1,4 @@
-import type { GameAnalysis, SavedGame } from '../types/chess'
+import type { EngineBuild, GameAnalysis, SavedGame } from '../types/chess'
 
 const GAMES_KEY = 'cga_saved_games'
 const ANALYSES_KEY = 'cga_analyses'
@@ -52,6 +52,7 @@ export function deleteAnalysis(id: string) {
 }
 
 export interface AppSettings {
+  engineBuild: EngineBuild
   engineDepth: number
   multipv: number
   autoAnalyse: boolean
@@ -63,6 +64,7 @@ export interface AppSettings {
 }
 
 export const defaultSettings: AppSettings = {
+  engineBuild: 'lite',
   engineDepth: 12,
   multipv: 2,
   autoAnalyse: true,

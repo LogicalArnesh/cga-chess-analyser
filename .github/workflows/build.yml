@@ -25,9 +25,10 @@ jobs:
         run: npm install
 
       - name: Verify Stockfish browser assets
-        run: |
-          test -s public/stockfish-19-lite-single.js
-          test -s public/stockfish-19-lite-single.wasm
+        run: npm run check:engine-assets
+
+      - name: Test Chess.com PGN and FEN import
+        run: npm run test:import
 
       - name: Type-check and build
         run: npm run build

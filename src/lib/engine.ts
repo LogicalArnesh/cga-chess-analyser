@@ -1,4 +1,4 @@
-import type { EngineLine, EngineSettings } from '../types/chess'
+import type { EngineBuild, EngineLine, EngineSettings } from '../types/chess'
 
 type SearchStopHook = {
   onDone?: () => void
@@ -11,6 +11,8 @@ type ActiveSearch = SearchStopHook & {
 }
 
 export class StockfishEngine {
+  constructor(private readonly build: EngineBuild = 'lite') {}
+
   private worker: Worker | null = null
   private ready = false
   private pending: Map<string, (value: string) => void> = new Map()
@@ -42,7 +44,8 @@ export class StockfishEngine {
   private async _doInit(): Promise<void> {
     try {
       if (typeof Worker === 'undefined') throw new Error('Web Workers are unavailable in this browser.')
-      this.worker = new Worker('/stockfish-19-lite-single.js')
+      const workerPath = this.build === 'full' ? '/stockfish-19-single.js' : '/stockfish-19-lite-single.js'
+      this.worker = new Worker(workerPath)
       this.worker.onmessage = (event: MessageEvent<string>) => this.handleMessage(String(event.data))
       this.worker.onerror = (event) => {
         console.error('[CGA] Stockfish worker error', event)
@@ -59,8 +62,11 @@ export class StockfishEngine {
         this.ready = false
       }
 
-      await this.sendAndWait('uci', 'uciok', 20000)
-      await this.sendAndWait('isready', 'readyok', 15000)
+      // Full Stockfish must fetch and initialise a ~94 MB WASM network on first use.
+      // Allow slower connections more time; Lite keeps its shorter startup timeout.
+      const uciTimeout = this.build === 'full' ? 180_000 : 20_000
+      await this.sendAndWait('uci', 'uciok', uciTimeout)
+      await this.sendAndWait('isready', 'readyok', 30_000)
       this.ready = true
       this.applySettings()
     } catch (error) {
@@ -264,9 +270,14 @@ export class StockfishEngine {
   }
 }
 
-let engineInstance: StockfishEngine | null = null
+const engineInstances: Partial<Record<EngineBuild, StockfishEngine>> = {}
 
-export function getEngine(): StockfishEngine {
-  if (!engineInstance) engineInstance = new StockfishEngine()
-  return engineInstance
+export function getEngine(build: EngineBuild = 'lite'): StockfishEngine {
+  // Keep only one engine searching at a time. A previously selected build may
+  // remain initialised so switching back does not force another 94 MB download.
+  for (const [otherBuild, instance] of Object.entries(engineInstances)) {
+    if (otherBuild !== build) instance?.stop()
+  }
+  if (!engineInstances[build]) engineInstances[build] = new StockfishEngine(build)
+  return engineInstances[build]!
 }

@@ -1,6 +1,6 @@
 import { generateText } from 'ai'
 import { Chess, type Square } from 'chess.js'
-import { loadCgaProviderConfigs } from '../src/lib/server/cga-key-vault.js'
+import { loadCgaProviderConfigs, markCgaProviderKeyUsed } from '../src/lib/server/cga-key-vault.js'
 import { isAdminAuthenticated } from '../src/lib/server/admin-auth.js'
 
 type RequestLike = {
@@ -13,7 +13,7 @@ type ResponseLike = {
   json(payload: unknown): void
 }
 type ProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
-type ProviderConfig = { id: ProviderId; apiKey: string; model: string }
+type ProviderConfig = { id: ProviderId; apiKey: string; model: string; keyId?: string }
 
 const PROVIDER_ENDPOINTS: Record<ProviderId, string> = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
@@ -206,7 +206,8 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         send(res, 401, { error: 'Unlock the CGA admin vault to use its shared AI provider keys.' })
         return
       }
-      providers = saved.map(({ id, apiKey, model }) => ({
+      providers = saved.map(({ keyId, id, apiKey, model }) => ({
+        keyId,
         id,
         apiKey,
         model: model || defaultProviderModel(id),
@@ -252,7 +253,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         headers: {
           Authorization: 'Bearer ' + provider.apiKey,
           'Content-Type': 'application/json',
-          ...(provider.id === 'openrouter' ? { 'HTTP-Referer': 'https://cga-chess-analyser-coral.vercel.app', 'X-Title': 'CGA Chess Studio' } : {}),
+          ...(provider.id === 'openrouter' ? { 'HTTP-Referer': 'https://cgaproduction.vercel.app', 'X-Title': 'CGA Chess Studio' } : {}),
         },
         body: JSON.stringify({
           model: provider.model,
@@ -277,6 +278,11 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       if (!answer) {
         failures.push(provider.id + ': empty response')
         continue
+      }
+      if (provider.keyId) {
+        try { await markCgaProviderKeyUsed(provider.keyId) } catch (error) {
+          console.error('[CGA] Could not update provider-key usage metadata:', error instanceof Error ? error.message : 'metadata update failed')
+        }
       }
       send(res, 200, {
         text: answer,

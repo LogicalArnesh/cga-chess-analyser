@@ -22,6 +22,7 @@ import type { AnalyzedMove, EngineLine, GameAnalysis, SavedGame } from './types/
 import { uid } from './lib/id'
 import { CLASSIFICATION_LABELS, type MoveClassification } from './types/chess'
 import { ClassificationBadge } from './components/ClassificationBadge'
+import { detectFenInput, parseChessComArchiveUrl, pgnGameLabel, splitPgnGames } from './lib/chess-import'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const SAMPLE = '[Event "CGA Training Game"]\n[White "Player One"]\n[Black "Player Two"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0'
@@ -90,6 +91,7 @@ export default function App() {
   const [progress, setProgress] = useState({ current: 0, total: 0 })
   const [orientation, setOrientation] = useState<'white' | 'black'>('white')
   const [pgnText, setPgnText] = useState('')
+  const [selectedPgnIndex, setSelectedPgnIndex] = useState(0)
   const [error, setError] = useState('')
   const [san, setSan] = useState('')
   const [boardSize, setBoardSize] = useState(520)
@@ -105,6 +107,13 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
+  const archiveImport = useMemo(() => parseChessComArchiveUrl(pgnText), [pgnText])
+  const pgnGames = useMemo(
+    () => fenImport.matched || archiveImport ? [] : splitPgnGames(pgnText),
+    [pgnText, fenImport, archiveImport],
+  )
 
   useEffect(() => {
     setAnalyses(loadAnalyses())
@@ -455,19 +464,20 @@ export default function App() {
     try {
       const text = await file.text()
       setPgnText(text)
+      setSelectedPgnIndex(0)
       setError('')
-      showToast('PGN loaded — run analysis when ready')
+      showToast('File loaded — CGA will detect PGN or FEN when you analyse it')
     } catch {
-      setError('Could not read that file. Please choose a valid .pgn or .txt file.')
+      setError('Could not read that file. Please choose a valid .pgn, .fen or .txt file.')
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
 
   async function runAnalysis() {
-    const pgn = pgnText.trim()
-    if (!pgn) {
-      setError('Paste a PGN or import a .pgn file first. You can load the sample game to try the report.')
+    const pastedInput = pgnText.trim()
+    if (!pastedInput) {
+      setError('Paste a Chess.com PGN, a FEN position, or a public monthly archive URL, or upload a .pgn/.fen file.')
       return
     }
     setBusy(true)
@@ -475,7 +485,47 @@ export default function App() {
     setProgress({ current: 0, total: 1 })
     stop()
     try {
-      const result = await analyseGame(pgn, {
+      let sourceText = pastedInput
+      const archive = parseChessComArchiveUrl(sourceText)
+      if (archive) {
+        showToast('Fetching the public Chess.com archive…')
+        const params = new URLSearchParams({
+          username: archive.username,
+          year: String(archive.year),
+          month: String(archive.month),
+        })
+        const response = await fetch('/api/chess-com-archive?' + params.toString())
+        const payload = await response.json().catch(() => ({})) as { pgn?: string; error?: string }
+        if (!response.ok || !payload.pgn) {
+          throw new Error(payload.error || 'Could not import that Chess.com archive.')
+        }
+        sourceText = payload.pgn
+        setPgnText(sourceText)
+        setSelectedPgnIndex(0)
+      }
+
+      const detectedFen = detectFenInput(sourceText)
+      if (detectedFen.matched) {
+        if ('error' in detectedFen) throw new Error(detectedFen.error)
+        const position = new Chess(detectedFen.fen)
+        const canonicalFen = position.fen()
+        setStartFen(canonicalFen)
+        setHistory([canonicalFen])
+        setMoveSans([])
+        setCursor(0)
+        setAnalysis(null)
+        setReviewIdx(-1)
+        setGameId(uid())
+        setProgress({ current: 1, total: 1 })
+        showToast('FEN position loaded — Stockfish is analysing this position')
+        return
+      }
+
+      const games = splitPgnGames(sourceText)
+      if (!games.length) throw new Error('No PGN games were found in that input.')
+      const gameIndex = archive ? 0 : Math.min(selectedPgnIndex, games.length - 1)
+      const selectedPgn = games[gameIndex]
+      const result = await analyseGame(selectedPgn, {
         depth: settings.engineDepth,
         multipv: settings.multipv,
         onProgress: (current, total) => setProgress({ current, total }),
@@ -556,7 +606,7 @@ export default function App() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pgn,.txt,text/plain"
+        accept=".pgn,.txt,.fen,text/plain"
         className="cga-visually-hidden"
         onChange={(event) => importFile(event.target.files?.[0])}
       />
@@ -594,6 +644,38 @@ export default function App() {
               placeholder={'Paste a complete PGN here…\n\nExample: 1. e4 e5 2. Nf3 Nc6'}
               spellCheck={false}
             />
+            <div className="cga-input-help">
+              Paste Chess.com PGN, a FEN position, or a public monthly PGN archive URL. Upload .pgn, .fen or .txt files too.
+            </div>
+            {fenImport.matched && (
+              <div className={ 'cga-inline-' + ('error' in fenImport ? 'error' : 'warning') }>
+                {'error' in fenImport
+                  ? fenImport.error
+                  : 'FEN position detected. This gives one board position, not the move history; live Stockfish analysis will show its evaluation and best move.'}
+              </div>
+            )}
+            {archiveImport && (
+              <div className="cga-inline-warning">
+                Chess.com archive detected: {archiveImport.username} · {archiveImport.year}/{String(archiveImport.month).padStart(2, '0')}. CGA will fetch the public monthly PGN when you analyse.
+              </div>
+            )}
+            {!fenImport.matched && pgnGames.length > 1 && (
+              <>
+                <div className="cga-inline-warning">Found {pgnGames.length} games in this Chess.com bulk PGN. Select which game to analyse.</div>
+                <label className="cga-field-label">
+                  Game to analyse
+                  <select
+                    className="cga-field"
+                    value={Math.min(selectedPgnIndex, pgnGames.length - 1)}
+                    onChange={(event) => setSelectedPgnIndex(Number(event.target.value))}
+                  >
+                    {pgnGames.map((game, index) => (
+                      <option key={index} value={index}>{pgnGameLabel(game, index)}</option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            )}
             <div className="cga-button-row">
               <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={runAnalysis} disabled={busy}>
                 {busy ? 'Analysing ' + progress.current + '/' + progress.total : 'Analyse game'}

@@ -1398,17 +1398,28 @@ export default function App() {
                     placeholder={provider.id === 'gemini' ? 'Gemini API key' : provider.label + ' API key'}
                     aria-label={provider.label + ' API key'}
                   />
-                  <input
-                    className="cga-field cga-provider-model"
-                    list={'models-' + provider.id}
-                    value={provider.model}
-                    onChange={(event) => updateAiProvider(provider.id, { model: event.target.value, status: 'idle', message: 'Model changed; test the key again before use.' })}
-                    placeholder="Validate key to load available models"
-                    aria-label={provider.label + ' model'}
-                  />
-                  <datalist id={'models-' + provider.id}>
-                    {provider.models.map((model) => <option key={model} value={model} />)}
-                  </datalist>
+                  {provider.models.length ? (
+                    <select
+                      className="cga-field cga-provider-model"
+                      value={provider.model}
+                      onChange={(event) => updateAiProvider(provider.id, {
+                        model: event.target.value,
+                        status: provider.apiKey.trim() && provider.models.includes(event.target.value) ? 'valid' : 'idle',
+                        message: provider.models.includes(event.target.value) ? 'Model selected and key validated.' : 'Select a model returned by the provider.',
+                      })}
+                      aria-label={provider.label + ' model'}
+                    >
+                      {provider.models.map((model) => <option key={model} value={model}>{model}</option>)}
+                    </select>
+                  ) : (
+                    <input
+                      className="cga-field cga-provider-model"
+                      value={provider.model}
+                      onChange={(event) => updateAiProvider(provider.id, { model: event.target.value, status: 'idle', message: 'Validate the key to load supported model names.' })}
+                      placeholder="Test key to load available models"
+                      aria-label={provider.label + ' model'}
+                    />
+                  )}
                   <div className="cga-provider-actions">
                     <button className="cga-button" type="button" onClick={() => void testAiProvider(provider.id)} disabled={aiTesting !== null}>
                       {aiTesting === provider.id ? 'Testing…' : 'Test & load models'}

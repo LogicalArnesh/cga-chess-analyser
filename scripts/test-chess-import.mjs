@@ -75,7 +75,7 @@ const chess960Pgn = [
   '[Variant "Chess960"]',
   '',
   '1. e4 e5 *',
-].join('\\n')
+].join('\n')
 assert.equal(pgnGameLabel(chess960Pgn, 2), 'Game 3 · A vs B · Chess960', 'non-standard variants should be visible in the game picker')
 
 const fenPreambleAndPgn = afterE4Fen + '\n' + pgnTwo

@@ -1743,8 +1743,6 @@ export default function App() {
               ))}
               <div className="cga-settings-note">Privacy: saved provider keys are encrypted with the NEXUS AES-256-GCM key and stored in the shared Turso database. Plaintext keys are only decrypted server-side when an AI request needs them. CGA admin access has no subscription fee; calls to external AI providers remain subject to their own pricing and quotas.</div>
             </div>
-            <div className="cga-settings-note">Privacy: when signed in, provider keys are encrypted on the server and saved per NEXUS account. Saved key contents are never sent back to the browser; only provider/model metadata is returned. Without NEXUS sign-in, a key remains in this tab only and is cleared when you reload.</div>
-            </div>
             <div className="cga-settings-note">
     {settings.engineBuild === 'full'
       ? 'Full Stockfish 19 uses its larger neural network for stronger analysis. The first load downloads about 94 MB; keep this tab open until the engine reports READY. It runs locally in a single-threaded worker.'

@@ -60,7 +60,10 @@ export interface MoveStats {
   missed: number
 }
 
+export type EngineBuild = 'lite' | 'full'
+
 export interface EngineSettings {
+  engineBuild?: EngineBuild
   depth: number
   multipv: number
   threads: number

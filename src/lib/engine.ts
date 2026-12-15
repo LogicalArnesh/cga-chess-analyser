@@ -64,7 +64,7 @@ export class StockfishEngine {
 
       // Full Stockfish must fetch and initialise a ~94 MB WASM network on first use.
       // Allow slower connections more time; Lite keeps its shorter startup timeout.
-      const uciTimeout = this.build === 'full' ? 180_000 : 20_000
+      const uciTimeout = this.build === 'full' ? 90_000 : 20_000
       await this.sendAndWait('uci', 'uciok', uciTimeout)
       await this.sendAndWait('isready', 'readyok', 30_000)
       this.ready = true

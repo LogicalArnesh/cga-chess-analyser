@@ -113,8 +113,17 @@ export async function analyseGame(
   } catch {
     throw new Error('The PGN contains an invalid starting FEN position.')
   }
-  const engine = getEngine(options.engineBuild ?? 'full')
-  await engine.init()
+  let actualEngineBuild: EngineBuild = options.engineBuild ?? 'full'
+  let engine = getEngine(actualEngineBuild)
+  try {
+    await engine.init()
+  } catch (error) {
+    if (actualEngineBuild !== 'full') throw error
+    // A failed Full WASM/network startup should not stop the game report.
+    actualEngineBuild = 'lite'
+    engine = getEngine('lite')
+    await engine.init()
+  }
   // Two lines are enough to compare candidate moves without slowing every position with 3–4 lines.
   engine.applySettings({ depth, multipv: 2 })
 
@@ -228,7 +237,7 @@ export async function analyseGame(
     result: headers.Result || '*',
     date: headers.Date || new Date().toISOString().slice(0, 10),
     pgn: pgn.trim(),
-    engineBuild: options.engineBuild ?? 'full',
+    engineBuild: actualEngineBuild,
     timeControl: headers.TimeControl || undefined,
     moves,
     accuracy: { white: accuracy('white'), black: accuracy('black') },

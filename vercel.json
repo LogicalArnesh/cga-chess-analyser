@@ -68,6 +68,12 @@
     },
     "api/send-report.ts": {
       "maxDuration": 30
+    },
+    "api/nexus-account.ts": {
+      "maxDuration": 20
+    },
+    "api/ai-keys.ts": {
+      "maxDuration": 20
     }
   }
 }

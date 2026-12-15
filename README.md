@@ -110,3 +110,20 @@ NEXUS AI naming:
 - \`EMAIL_FROM\`
 
 For Gmail, use an App Password rather than the regular account password. The SMTP check runs Nodemailer's \`transporter.verify()\` and sends no email. Optional \`RESEND_API_KEY\` and a server-configured sender can be used as a fallback. Do not enter SMTP secrets in the browser, commit them to GitHub, or send them in chat. CGA's email API has a basic per-instance rate limit; add authentication or abuse protection before exposing reports to a large anonymous audience.
+
+
+## NEXUS AI account and encrypted provider-key sync
+
+CGA can connect to the existing NEXUS Platform account and Turso/libSQL database. Sign in inside **Settings → NEXUS AI account** using the same NEXUS email and password. CGA creates a NEXUS-compatible server session on the shared database; this does not need to change or read the browser's NEXUS-domain cookie.
+
+When signed in, provider API keys are saved in the existing \`user_api_keys\` table using the same AES-256-GCM format and \`SECRETS_ENCRYPTION_KEY\` as NEXUS. Each row is scoped to the authenticated NEXUS \`user_id\`. The browser receives provider names, model selections and status metadata only; key ciphertext and plaintext are server-only. The signed-in user can replace or remove their own saved keys. Without sign-in, keys remain in the current tab only.
+
+Configure these server-only variables on the **CGA Vercel project** (Production, Preview and Development as appropriate):
+
+- \`TURSO_DATABASE_URL\` — same database URL as the NEXUS \`nexusai\` project.
+- \`TURSO_AUTH_TOKEN\` — copy the sensitive token directly from NEXUS Vercel settings. Never paste it into chat or commit it.
+- \`SECRETS_ENCRYPTION_KEY\` — same NEXUS encryption secret, so existing saved NEXUS keys can be decrypted.
+
+CGA also creates \`cga_user_provider_settings\` for per-user model and fallback-order preferences. It does not create a second identity store.
+
+**Stockfish startup recovery:** Full remains the default. If the Full worker fails to initialise within its startup window, the app switches to Lite automatically so the board can still analyse positions. PGN game review also retries with Lite and records the engine actually used in the report.

@@ -475,3 +475,25 @@ body { background: #061525; }
 .cga-ai-report-text strong { color:#88dfff; font-size:8px; letter-spacing:.13em; }
 .cga-ai-report-text p { white-space:pre-wrap; color:#d0e5ef; font-size:9px; line-height:1.65; margin:8px 0; }
 .cga-ai-report-text small { color:#8aaabd; font-size:7px; }
+
+
+/* NEXUS identity and provider-key sync panel. */
+.cga-nexus-account-card {
+  margin: 14px 0 18px; padding: 14px;
+  border: 1px solid rgba(125,199,229,.24); border-radius: 12px;
+  background: linear-gradient(145deg,rgba(15,73,108,.3),rgba(6,28,48,.65));
+}
+.cga-nexus-account-card > p {
+  margin: 8px 0 12px; color: #a5c2d2; font-size: 9px; line-height: 1.6;
+}
+.cga-nexus-account-card .cga-field-label { margin-top: 9px; }
+.cga-nexus-account-row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.cga-nexus-account-row > div { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.cga-nexus-account-row strong { color:#e4f5ff; font-size:11px; overflow-wrap:anywhere; }
+.cga-nexus-account-row small { color:#78c5a7; font-size:8px; }
+.cga-nexus-status {
+  margin-top: 10px; padding: 8px 9px; border-radius: 7px;
+  border:1px solid rgba(112,193,218,.16); background:rgba(3,21,37,.45);
+  color:#9bc2d4; font-size:8px; line-height:1.5; overflow-wrap:anywhere;
+}
+.cga-provider-status.is-valid { color:#8be4b8; }

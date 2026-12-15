@@ -1,5 +1,6 @@
 import { generateText } from 'ai'
 import { Chess, type Square } from 'chess.js'
+import { getNexusUser, loadStoredProviderConfigs } from '../src/lib/server/nexus-db'
 
 type RequestLike = {
   method?: string
@@ -25,6 +26,17 @@ const ALLOWED_CLASSIFICATIONS = new Set([
   'inaccuracy', 'mistake', 'blunder', 'missed',
 ])
 const MAX_BODY_BYTES = 24000
+
+function defaultProviderModel(id: ProviderId) {
+  const defaults: Record<ProviderId, string> = {
+    gemini: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+    openai: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    orcarouter: 'orcarouter/auto',
+    openrouter: process.env.OPENROUTER_MODEL || 'google/gemini-2.0-flash-001',
+    groq: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+  }
+  return defaults[id]
+}
 
 function send(res: ResponseLike, status: number, payload: Record<string, unknown>) {
   res.status(status).json(payload)
@@ -185,7 +197,28 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       }
     }) : [],
   } : null
-  const providers = parseProviders(body.providers)
+  let providers = parseProviders(body.providers)
+  try {
+    const nexusUser = await getNexusUser(req)
+    if (nexusUser) {
+      const saved = await loadStoredProviderConfigs(nexusUser.id)
+      if (saved.length) {
+        providers = saved.map(({ id, apiKey, model }) => ({
+          id,
+          apiKey,
+          model: model || defaultProviderModel(id),
+        }))
+      }
+    }
+  } catch (error) {
+    // A temporary DB outage should not discard a user's explicitly supplied
+    // in-memory key. Saved-key mode is used whenever it can be read securely.
+    console.error('[CGA] NEXUS saved-key lookup failed:', error instanceof Error ? error.message : 'database lookup failed')
+    if (!providers.length) {
+      send(res, 503, { error: 'Could not load saved NEXUS AI provider keys. Check the CGA Turso database environment.' })
+      return
+    }
+  }
 
   const system = [
     'You are the CGA Chess Coach. Explain chess ideas to a learner in clear, friendly language.',

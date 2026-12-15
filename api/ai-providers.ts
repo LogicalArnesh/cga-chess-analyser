@@ -7,6 +7,8 @@ type ResponseLike = {
   status(code: number): ResponseLike
   json(payload: unknown): void
 }
+import { getNexusUser, getStoredApiKey } from '../src/lib/server/nexus-db'
+
 type ProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
 
 const PROVIDERS: Record<ProviderId, { models: string; chat: string }> = {
@@ -82,9 +84,23 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     return
   }
   const provider = providerId(body.provider)
-  const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
-  if (!provider || apiKey.length < 12 || apiKey.length > 512 || /[\r\n]/.test(apiKey)) {
-    reply(res, 400, { error: 'Choose a supported provider and enter a valid-looking API key.' })
+  let apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : ''
+  if (!provider) {
+    reply(res, 400, { error: 'Choose a supported AI provider.' })
+    return
+  }
+  if (!apiKey) {
+    try {
+      const user = await getNexusUser(req)
+      if (user) apiKey = await getStoredApiKey(user.id, provider) || ''
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'NEXUS database connection failed.'
+      reply(res, 503, { valid: false, error: message.slice(0, 220) })
+      return
+    }
+  }
+  if (apiKey.length < 12 || apiKey.length > 512 || /[\r\n]/.test(apiKey)) {
+    reply(res, 401, { valid: false, error: 'Enter an API key or sign in to NEXUS AI to use a saved provider key.' })
     return
   }
 

@@ -10,7 +10,7 @@ export function useEngine(settings?: Partial<EngineSettings>) {
   const [analysing, setAnalysing] = useState(false)
   const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingLines = useRef<EngineLine[]>([])
-  const engineBuild: EngineBuild = settings?.engineBuild ?? 'lite'
+  const engineBuild: EngineBuild = settings?.engineBuild ?? 'full'
 
   useEffect(() => {
     let active = true
@@ -18,25 +18,10 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     setError('')
     setLines([])
     setAnalysing(false)
-    const engine = getEngine(engineBuild)
-    engineRef.current = engine
+    let activeEngine = getEngine(engineBuild)
+    engineRef.current = activeEngine
 
-    engine.init()
-      .then(() => {
-        if (!active) return
-        setError('')
-        setReady(true)
-      })
-      .catch((reason: unknown) => {
-        if (!active) return
-        const detail = reason instanceof Error ? reason.message : 'Engine failed to initialize.'
-        setError(engineBuild === 'full'
-          ? detail + ' Switch to Stockfish Lite in Settings if this browser cannot load the Full engine.'
-          : detail)
-        setReady(false)
-      })
-
-    const unsubscribe = engine.onUpdate((nextLines) => {
+    const subscribe = (engine: StockfishEngine) => engine.onUpdate((nextLines) => {
       pendingLines.current = nextLines
       if (throttleRef.current) return
       throttleRef.current = setTimeout(() => {
@@ -44,11 +29,49 @@ export function useEngine(settings?: Partial<EngineSettings>) {
         if (active) setLines([...pendingLines.current])
       }, 60)
     })
+    let unsubscribe = subscribe(activeEngine)
+
+    const initialise = async () => {
+      try {
+        await activeEngine.init()
+        if (!active) return
+        setError('')
+        setReady(true)
+      } catch (reason) {
+        if (!active) return
+        const detail = reason instanceof Error ? reason.message : 'Engine failed to initialize.'
+        if (engineBuild === 'full') {
+          // Keep the Studio usable on devices/browsers where the large Full
+          // network times out or cannot be compiled by the available WASM runtime.
+          const liteEngine = getEngine('lite')
+          activeEngine = liteEngine
+          engineRef.current = liteEngine
+          unsubscribe()
+          unsubscribe = subscribe(liteEngine)
+          try {
+            await liteEngine.init()
+            if (!active) return
+            setLines([])
+            setError('Stockfish Full could not start (' + detail + '). Lite is running instead; you can retry Full from Settings.')
+            setReady(true)
+            return
+          } catch (liteReason) {
+            const liteDetail = liteReason instanceof Error ? liteReason.message : 'Lite engine failed to initialize.'
+            setError(detail + ' Lite fallback also failed: ' + liteDetail)
+            setReady(false)
+            return
+          }
+        }
+        setError(detail)
+        setReady(false)
+      }
+    }
+    void initialise()
 
     return () => {
       active = false
       unsubscribe()
-      engine.stop()
+      activeEngine.stop()
       if (throttleRef.current) clearTimeout(throttleRef.current)
       throttleRef.current = null
     }

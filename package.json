@@ -19,7 +19,8 @@
     "react-dom": "^19.0.0",
     "stockfish": "19.0.2",
     "ai": "7.1.5",
-    "nodemailer": "^6.9.16"
+    "nodemailer": "^6.9.16",
+    "@libsql/client": "^0.14.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

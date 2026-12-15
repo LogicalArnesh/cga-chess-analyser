@@ -1062,13 +1062,14 @@ export default function App() {
               <select
                 className="cga-field"
                 value={settings.engineBuild}
+                disabled={busy}
                 onChange={(event) => persistSettings({ ...settings, engineBuild: event.target.value as AppSettings['engineBuild'] })}
               >
                 <option value="lite">Stockfish 19 Lite · fast · ~1.7 MB</option>
                 <option value="full">Stockfish 19 Full · stronger · ~94 MB</option>
               </select>
               <small className="cga-field-help">
-                Full is downloaded only when selected. Its first load is about 94 MB; the browser can cache it for later visits. Both choices are single-threaded, so no special browser isolation headers are required.
+                Full is downloaded only when selected. Its first load is about 94 MB; the browser can cache it for later visits. Both choices are single-threaded, so no special browser isolation headers are required. Engine changes are locked while a game review is running.
               </small>
             </label>
             <label className="cga-field-label">

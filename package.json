@@ -10,7 +10,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "postinstall": "node scripts/copy-stockfish.mjs",
-    "test:import": "node scripts/test-chess-import.mjs"
+    "test:import": "node scripts/test-chess-import.mjs",
+    "check:engine-assets": "node scripts/check-stockfish-assets.mjs"
   },
   "dependencies": {
     "chess.js": "^1.0.0",

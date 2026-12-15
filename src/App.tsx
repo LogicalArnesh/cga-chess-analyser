@@ -76,8 +76,12 @@ export default function App() {
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const engineSettings = useMemo(
-    () => ({ depth: settings.engineDepth, multipv: settings.multipv }),
-    [settings.engineDepth, settings.multipv],
+    () => ({
+      depth: settings.engineDepth,
+      multipv: settings.multipv,
+      engineBuild: settings.engineBuild,
+    }),
+    [settings.engineDepth, settings.multipv, settings.engineBuild],
   )
   const { ready, error: engineError, lines, analysing, startInfinite, stop } = useEngine(engineSettings)
 
@@ -502,6 +506,11 @@ export default function App() {
         sourceText = payload.pgn
         setPgnText(sourceText)
         setSelectedPgnIndex(0)
+        const archiveGames = splitPgnGames(sourceText)
+        if (archiveGames.length > 1) {
+          showToast('Imported ' + archiveGames.length + ' games — choose one below, then analyse again')
+          return
+        }
       }
 
       const detectedFen = detectFenInput(sourceText)
@@ -528,6 +537,7 @@ export default function App() {
       const result = await analyseGame(selectedPgn, {
         depth: settings.engineDepth,
         multipv: settings.multipv,
+        engineBuild: settings.engineBuild,
         onProgress: (current, total) => setProgress({ current, total }),
       })
       const whiteOverride = whiteName.trim()
@@ -591,7 +601,15 @@ export default function App() {
 
         <div className="cga-engine-status" title={engineError || 'Local Stockfish analysis engine'}>
           <span className={'cga-status-dot ' + (ready ? 'is-ready' : engineError ? 'has-error' : '')} />
-          <span>{ready ? 'STOCKFISH 19 READY' : engineError ? 'ENGINE OFFLINE' : 'STARTING ENGINE'}</span>
+          <span>
+            {ready
+              ? 'STOCKFISH 19 ' + (settings.engineBuild === 'full' ? 'FULL' : 'LITE') + ' READY'
+              : engineError
+                ? 'ENGINE OFFLINE'
+                : settings.engineBuild === 'full'
+                  ? 'LOADING FULL ENGINE · ~94 MB'
+                  : 'STARTING LITE ENGINE'}
+          </span>
           <span className="cga-status-divider">/</span>
           <span className="cga-status-muted">LOCAL ANALYSIS</span>
         </div>
@@ -890,7 +908,7 @@ export default function App() {
             </div>
             <div className="cga-engine-bar"><i style={{ width: evalBar + '%' }} /></div>
             <div className="cga-engine-subline">
-              <span><i className="cga-live-dot" /> Stockfish 19 Lite</span>
+              <span><i className="cga-live-dot" /> Stockfish 19 {settings.engineBuild === 'full' ? 'Full · single-thread' : 'Lite · single-thread'}</span>
               <span>{analysing ? 'Thinking…' : ready ? 'Ready' : 'Starting'}</span>
             </div>
             <div className="cga-engine-lines">
@@ -1040,6 +1058,20 @@ export default function App() {
               </select>
             </label>
             <label className="cga-field-label">
+              Engine build
+              <select
+                className="cga-field"
+                value={settings.engineBuild}
+                onChange={(event) => persistSettings({ ...settings, engineBuild: event.target.value as AppSettings['engineBuild'] })}
+              >
+                <option value="lite">Stockfish 19 Lite · fast · ~1.7 MB</option>
+                <option value="full">Stockfish 19 Full · stronger · ~94 MB</option>
+              </select>
+              <small className="cga-field-help">
+                Full is downloaded only when selected. Its first load is about 94 MB; the browser can cache it for later visits. Both choices are single-threaded, so no special browser isolation headers are required.
+              </small>
+            </label>
+            <label className="cga-field-label">
               Analysis depth <strong className="cga-setting-value">{settings.engineDepth}</strong>
               <input className="cga-range" type="range" min="8" max="20" step="1" value={settings.engineDepth} onChange={(event) => persistSettings({ ...settings, engineDepth: Number(event.target.value) })} />
               <small className="cga-field-help">Game review uses a short search budget per move, so long PGNs finish sooner. Higher depth gets a larger budget.</small>
@@ -1053,7 +1085,12 @@ export default function App() {
                 <option value="4">4 candidate lines</option>
               </select>
             </label>
-            <div className="cga-settings-note">The lightweight engine runs locally in a background worker. Game saves and reports stay in this browser unless you export them.</div>
+            <div className="cga-settings-note">
+    {settings.engineBuild === 'full'
+      ? 'Full Stockfish 19 uses its larger neural network for stronger analysis. The first load downloads about 94 MB; keep this tab open until the engine reports READY. It runs locally in a single-threaded worker.'
+      : 'Lite Stockfish 19 starts quickly and downloads about 1.7 MB. Choose Full above for the larger neural network when you want stronger local analysis.'}
+    {' '}Game analysis and position evaluation run locally in your browser.
+  </div>
             <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
           </div>
         </div>

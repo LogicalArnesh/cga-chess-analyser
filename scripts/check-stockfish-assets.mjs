@@ -23,7 +23,7 @@ for (const [filename, minimumBytes] of required) {
   if (size < minimumBytes) {
     throw new Error(filename + ' is unexpectedly small (' + size + ' bytes). Expected at least ' + minimumBytes + '.')
   }
-  process.stdout.write('[CGA] Verified ' + filename + ' (' + (size / 1_000_000).toFixed(2) + ' MB)\\n')
+  process.stdout.write('[CGA] Verified ' + filename + ' (' + (size / 1_000_000).toFixed(2) + ' MB)\n')
 }
 
 const fullWasmBytes = statSync(join(publicDir, 'stockfish-19-single.wasm')).size

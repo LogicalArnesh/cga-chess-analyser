@@ -200,6 +200,10 @@ export function pgnGameLabel(pgn: string, index: number) {
   const white = read('White')
   const black = read('Black')
   const date = read('Date')
+  const variant = read('Variant')
   const players = white || black ? [white || 'White', black || 'Black'].join(' vs ') : 'Imported game'
-  return 'Game ' + (index + 1) + ' · ' + players + (date ? ' · ' + date : '')
+  const variantLabel = variant && !['standard', 'chess', 'normal'].includes(variant.toLowerCase())
+    ? ' · ' + variant
+    : ''
+  return 'Game ' + (index + 1) + ' · ' + players + (date ? ' · ' + date : '') + variantLabel
 }

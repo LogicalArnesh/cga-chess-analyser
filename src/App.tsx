@@ -839,7 +839,7 @@ export default function App() {
   async function generateAiReport() {
     if (!analysis) return
     const providers = providerPayload()
-    if (!providers.length && !savedAiProviders.length) { setAiReport('Add and validate at least one AI provider, or sign in to load saved NEXUS keys.'); return }
+    if (!providers.length && !(adminAuthenticated && savedAiKeys.length)) { setAiReport('Unlock the CGA admin vault and add a provider key, or enter a temporary key above.'); return }
     setAiReportBusy(true); setAiReport('')
     try {
       const moments = keyMoments.map(({move}) => ({

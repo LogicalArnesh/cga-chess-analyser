@@ -68,7 +68,7 @@ export const defaultSettings: AppSettings = {
   engineDepth: 12,
   multipv: 2,
   autoAnalyse: true,
-  boardTheme: 'green',
+  boardTheme: 'blue',
   pieceSet: 'classic',
   soundEnabled: false,
   whiteName: 'White',

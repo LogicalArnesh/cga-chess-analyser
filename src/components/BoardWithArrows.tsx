@@ -8,7 +8,7 @@ const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
 const PALETTES: Record<BoardTheme, { light: string; dark: string; highlight: string; last: string }> = {
   green: { light: '#edf1d5', dark: '#77945b', highlight: '#f3d66b', last: '#c3d55e' },
   brown: { light: '#f0dfc2', dark: '#ad8059', highlight: '#efcf62', last: '#d6bd70' },
-  blue: { light: '#e3edf4', dark: '#7191ad', highlight: '#f1d36a', last: '#aec9df' },
+  blue: { light: '#dff4fc', dark: '#0a4d86', highlight: '#a4e8ff', last: '#72d1f3' },
   purple: { light: '#eee8f5', dark: '#9381ad', highlight: '#f1d36a', last: '#c9b9df' },
 }
 
@@ -32,8 +32,8 @@ function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet
   const white = piece === piece.toUpperCase()
   const type = piece.toLowerCase()
   // Strong silhouette contrast is intentional: white pieces must remain distinct on pale squares.
-  const fill = white ? '#ffffff' : '#17201a'
-  const stroke = white ? '#17231b' : '#f1f3e8'
+  const fill = white ? '#ffffff' : '#46505e'
+  const stroke = white ? '#22364a' : '#111e2c'
   const strokeWidth = pieceSet === 'bold' ? (white ? 4.2 : 3.5) : pieceSet === 'minimal' ? (white ? 2.9 : 2.4) : (white ? 3.5 : 2.9)
 
   return (
@@ -271,6 +271,11 @@ export const BoardWithArrows = memo(function BoardWithArrows({
               title={square + (piece ? ' · ' + pieceName(piece) : '')}
               style={{
                 background: isSelected ? palette.highlight : isLastMove ? palette.last : dark ? palette.dark : palette.light,
+                backgroundImage: theme === 'blue' && !isSelected && !isLastMove
+                  ? (dark ? 'url(/textures/crystal-blue-dark.svg)' : 'url(/textures/crystal-blue-light.svg)')
+                  : 'none',
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
                 cursor: interactive ? 'pointer' : 'default',
                 outline: isSelected ? '3px solid rgba(255,255,255,.65)' : 'none',
                 outlineOffset: '-3px',

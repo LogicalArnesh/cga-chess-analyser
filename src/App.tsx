@@ -34,9 +34,8 @@ type LiveMoveReview = {
   evalAfterWhite?: number; lossCp?: number; classification?: MoveClassification; depth?: number
 }
 
-type NexusAccountUser = { id: string; email: string; fullName: string | null; role: string; emailVerified: boolean }
-
 type AiProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
+type SavedAiKey = { id: string; provider: AiProviderId; label: string; model: string; priority: number; enabled: boolean; createdAt: string | null; lastUsedAt: string | null }
 type AiProviderEntry = {
   id: AiProviderId
   label: string
@@ -153,15 +152,14 @@ export default function App() {
   const [aiAnswer, setAiAnswer] = useState('')
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
-  // Provider keys are never written to browser storage. Signed-in users sync them to NEXUS encrypted storage.
+  // Provider keys stay out of browser storage. The NEXUS database is a shared encrypted vault.
   const [aiProviders, setAiProviders] = useState<AiProviderEntry[]>(AI_PROVIDER_DEFAULTS)
-  const [nexusUser, setNexusUser] = useState<NexusAccountUser | null>(null)
-  const [nexusEmail, setNexusEmail] = useState('')
-  const [nexusPassword, setNexusPassword] = useState('')
-  const [nexusAuthBusy, setNexusAuthBusy] = useState(false)
-  const [nexusAuthMessage, setNexusAuthMessage] = useState('')
-  const [nexusDbStatus, setNexusDbStatus] = useState('Checking NEXUS AI database…')
-  const [savedAiProviders, setSavedAiProviders] = useState<AiProviderId[]>([])
+  const [adminAuthenticated, setAdminAuthenticated] = useState(false)
+  const [adminPassword, setAdminPassword] = useState('')
+  const [adminAuthBusy, setAdminAuthBusy] = useState(false)
+  const [adminAuthMessage, setAdminAuthMessage] = useState('')
+  const [nexusDbStatus, setNexusDbStatus] = useState('Checking NEXUS shared database…')
+  const [savedAiKeys, setSavedAiKeys] = useState<SavedAiKey[]>([])
   const [aiTesting, setAiTesting] = useState<AiProviderId | null>(null)
   const [aiMeta, setAiMeta] = useState('')
   const [emailTo, setEmailTo] = useState('')
@@ -189,95 +187,26 @@ export default function App() {
 
   useEffect(() => {
     let active = true
-    fetch('/api/nexus-account', { credentials: 'same-origin' })
-      .then(async (response) => {
-        const payload = await response.json().catch(() => ({})) as { user?: NexusAccountUser | null; database?: string; error?: string }
+    const checkVault = async () => {
+      try {
+        const response = await fetch('/api/admin-auth', { credentials: 'same-origin' })
+        const payload = await response.json().catch(() => ({})) as {
+          authenticated?: boolean; database?: string; adminConfigured?: boolean; error?: string
+        }
         if (!response.ok) throw new Error(payload.error || 'NEXUS database is unavailable.')
         if (!active) return
-        setNexusDbStatus('Connected to the NEXUS AI database.')
-        if (payload.user) setNexusUser(payload.user)
-        else setNexusDbStatus('NEXUS database connected. Sign in to sync your AI keys.')
-      })
-      .catch((error) => {
-        if (active) setNexusDbStatus(error instanceof Error ? error.message : 'NEXUS database is not connected.')
-      })
-    return () => { active = false }
-  }, [])
-
-  useEffect(() => {
-    if (!nexusUser?.id) {
-      setSavedAiProviders([])
-      return
-    }
-    let active = true
-    const loadKeys = async () => {
-      try {
-        const response = await fetch('/api/ai-keys', { credentials: 'same-origin' })
-        const payload = await response.json().catch(() => ({})) as {
-          keys?: Array<{provider:string;model:string;priority:number;label?:string}>
-          error?: string
-        }
-        if (!response.ok) throw new Error(payload.error || 'Could not load saved NEXUS provider keys.')
-        const keys = (payload.keys || []).filter((item) => AI_PROVIDER_DEFAULTS.some((provider) => provider.id === item.provider))
-        if (!active) return
-        setSavedAiProviders(keys.map((item) => item.provider as AiProviderId))
-        setNexusDbStatus('NEXUS database connected · ' + keys.length + ' saved AI provider key(s) found for this account.')
-        const loaded = await Promise.all(keys.map(async (saved) => {
-          const provider = saved.provider as AiProviderId
-          try {
-            const check = await fetch('/api/ai-providers', {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ provider }),
-            })
-            const result = await check.json().catch(() => ({})) as { valid?:boolean; models?:string[]; error?:string }
-            if (!check.ok || !result.valid || !result.models?.length) {
-              return { provider, models: [] as string[], model: saved.model || '', message: result.error || 'Saved key needs attention.', valid: false, priority: saved.priority }
-            }
-            const models = result.models
-            const preferred = provider === 'gemini'
-              ? models.find((model) => /flash/i.test(model))
-              : provider === 'openai'
-                ? models.find((model) => /gpt-4o-mini|gpt-5-mini|gpt-4\.1-mini/i.test(model))
-                : provider === 'groq'
-                  ? models.find((model) => /llama.*instruct|qwen.*instruct/i.test(model))
-                  : provider === 'orcarouter'
-                    ? models.find((model) => model === 'orcarouter/auto')
-                    : models[0]
-            const model = saved.model && models.includes(saved.model) ? saved.model : preferred || models[0]
-            if (model !== saved.model) {
-              await fetch('/api/ai-keys', {
-                method: 'PATCH',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ provider, model, priority: saved.priority }),
-              })
-            }
-            return { provider, models, model, message: 'Saved securely in your NEXUS account.', valid: true, priority: saved.priority }
-          } catch (error) {
-            return { provider, models: [] as string[], model: saved.model || '', message: error instanceof Error ? error.message : 'Could not validate saved key.', valid: false, priority: saved.priority }
-          }
-        }))
-        if (!active) return
-        setAiProviders((previous) => previous.map((entry) => {
-          const saved = loaded.find((item) => item.provider === entry.id)
-          return saved ? {
-            ...entry,
-            apiKey: '',
-            model: saved.model,
-            models: saved.models,
-            status: saved.valid ? 'valid' : 'invalid',
-            message: saved.message,
-          } : entry
-        }))
+        setAdminAuthenticated(Boolean(payload.authenticated))
+        setNexusDbStatus(payload.adminConfigured
+          ? 'NEXUS database connected · CGA admin access is ready.'
+          : 'NEXUS database connected · add CGA_ADMIN_PASSWORD in Vercel to unlock the key vault.')
+        if (payload.authenticated) await refreshSavedAiKeys()
       } catch (error) {
-        if (active) setNexusDbStatus(error instanceof Error ? error.message : 'Could not load saved NEXUS provider keys.')
+        if (active) setNexusDbStatus(error instanceof Error ? error.message : 'NEXUS database is not connected.')
       }
     }
-    void loadKeys()
+    void checkVault()
     return () => { active = false }
-  }, [nexusUser?.id])
+  }, [])
 
   useEffect(() => {
     const resize = () => {
@@ -714,87 +643,102 @@ export default function App() {
     setAiProviders((items) => items.map((item) => item.id === id ? { ...item, ...patch } : item))
   }
 
-  async function signInToNexus() {
-    setNexusAuthBusy(true)
-    setNexusAuthMessage('')
+  async function refreshSavedAiKeys() {
+    const response = await fetch('/api/ai-keys', { credentials: 'same-origin' })
+    const payload = await response.json().catch(() => ({})) as { keys?: SavedAiKey[]; error?: string }
+    if (!response.ok) throw new Error(payload.error || 'Could not load the shared provider-key vault.')
+    const keys = payload.keys || []
+    setSavedAiKeys(keys)
+    setNexusDbStatus('NEXUS database connected · ' + keys.length + ' encrypted provider key(s) stored in the shared vault.')
+  }
+
+  async function signInToAdmin() {
+    setAdminAuthBusy(true)
+    setAdminAuthMessage('')
     try {
-      const response = await fetch('/api/nexus-account', {
+      const response = await fetch('/api/admin-auth', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: nexusEmail.trim(), password: nexusPassword }),
+        body: JSON.stringify({ password: adminPassword }),
       })
-      const payload = await response.json().catch(() => ({})) as { user?: NexusAccountUser; error?: string }
-      if (!response.ok || !payload.user) throw new Error(payload.error || 'NEXUS sign-in failed.')
-      setNexusUser(payload.user)
-      setNexusPassword('')
-      setNexusAuthMessage('Signed in. Loading your encrypted provider keys…')
-      setNexusDbStatus('NEXUS database connected.')
+      const payload = await response.json().catch(() => ({})) as { authenticated?: boolean; error?: string }
+      if (!response.ok || !payload.authenticated) throw new Error(payload.error || 'CGA admin unlock failed.')
+      setAdminAuthenticated(true)
+      setAdminPassword('')
+      setAdminAuthMessage('Admin vault unlocked.')
+      await refreshSavedAiKeys()
     } catch (error) {
-      setNexusAuthMessage(error instanceof Error ? error.message : 'NEXUS sign-in failed.')
+      setAdminAuthMessage(error instanceof Error ? error.message : 'CGA admin unlock failed.')
     } finally {
-      setNexusAuthBusy(false)
+      setAdminAuthBusy(false)
     }
   }
 
-  async function signOutOfNexus() {
-    setNexusAuthBusy(true)
+  async function signOutAdmin() {
+    setAdminAuthBusy(true)
     try {
-      await fetch('/api/nexus-account', { method: 'DELETE', credentials: 'same-origin' })
+      await fetch('/api/admin-auth', { method: 'DELETE', credentials: 'same-origin' })
     } finally {
-      setNexusUser(null)
-      setSavedAiProviders([])
-      setAiProviders(AI_PROVIDER_DEFAULTS)
-      setNexusAuthMessage('Signed out. Provider keys entered now will only remain in this tab.')
-      setNexusAuthBusy(false)
+      setAdminAuthenticated(false)
+      setSavedAiKeys([])
+      setAdminAuthMessage('Admin vault locked on this browser.')
+      setAdminAuthBusy(false)
     }
   }
 
-  async function removeSavedAiProvider(id: AiProviderId) {
+  async function removeSavedAiKey(id: string) {
     try {
-      const response = await fetch('/api/ai-keys?provider=' + encodeURIComponent(id), {
+      const response = await fetch('/api/ai-keys?id=' + encodeURIComponent(id), {
         method: 'DELETE',
         credentials: 'same-origin',
       })
       const payload = await response.json().catch(() => ({})) as { error?: string }
-      if (!response.ok) throw new Error(payload.error || 'Could not remove the saved key.')
-      setSavedAiProviders((items) => items.filter((item) => item !== id))
-      updateAiProvider(id, { apiKey: '', model: '', models: [], status: 'idle', message: 'Saved key removed from NEXUS.' })
-      showToast(id.toUpperCase() + ' key removed from NEXUS')
+      if (!response.ok) throw new Error(payload.error || 'Could not remove this saved key.')
+      setSavedAiKeys((items) => items.filter((item) => item.id !== id))
+      showToast('Provider key removed from NEXUS vault')
     } catch (error) {
-      updateAiProvider(id, { message: error instanceof Error ? error.message : 'Could not remove saved key.' })
+      setAdminAuthMessage(error instanceof Error ? error.message : 'Could not remove this saved key.')
     }
   }
 
-  async function persistProviderSettings(items: AiProviderEntry[]) {
-    if (!nexusUser) return
-    await Promise.all(items.filter((item) => savedAiProviders.includes(item.id)).map(async (item, index) => {
-      await fetch('/api/ai-keys', {
+  async function moveSavedAiKey(id: string, direction: -1 | 1) {
+    const ordered = [...savedAiKeys].sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id))
+    const index = ordered.findIndex((item) => item.id === id)
+    const nextIndex = index + direction
+    if (index < 0 || nextIndex < 0 || nextIndex >= ordered.length) return
+    ;[ordered[index], ordered[nextIndex]] = [ordered[nextIndex], ordered[index]]
+    try {
+      const results = await Promise.all(ordered.map((item, priority) => fetch('/api/ai-keys', {
         method: 'PATCH',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: item.id, model: item.model, priority: index }),
-      })
-    }))
+        body: JSON.stringify({ id: item.id, priority }),
+      })))
+      const failed = results.find((response) => !response.ok)
+      if (failed) throw new Error('Could not save the provider fallback order.')
+      await refreshSavedAiKeys()
+    } catch (error) {
+      setAdminAuthMessage(error instanceof Error ? error.message : 'Could not reorder saved keys.')
+    }
   }
 
   async function testAiProvider(id: AiProviderId) {
     const entry = aiProviders.find((item) => item.id === id)
     if (!entry) return
     const suppliedKey = entry.apiKey.trim()
-    const hasSavedKey = savedAiProviders.includes(id)
-    if (!suppliedKey && !hasSavedKey) {
-      updateAiProvider(id, { status: 'invalid', message: 'Enter an API key first, or sign in to load a saved NEXUS key.' })
+    if (!suppliedKey) {
+      updateAiProvider(id, { status: 'invalid', message: 'Enter an API key to validate it.' })
       return
     }
     setAiTesting(id)
-    updateAiProvider(id, { status: 'testing', message: 'Checking key and loading models…' })
+    updateAiProvider(id, { status: 'testing', message: 'Checking key and loading available models…' })
     try {
       const response = await fetch('/api/ai-providers', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider: id, ...(suppliedKey ? { apiKey: suppliedKey } : {}) }),
+        body: JSON.stringify({ provider: id, apiKey: suppliedKey }),
       })
       const payload = await response.json().catch(() => ({})) as { valid?: boolean; models?: string[]; error?: string }
       if (!response.ok || !payload.valid || !payload.models?.length) {
@@ -811,34 +755,14 @@ export default function App() {
               ? models.find((model) => model === 'orcarouter/auto')
               : models[0]
       const model = entry.model && models.includes(entry.model) ? entry.model : preference || models[0]
-      let stored = false
-      let storageMessage = ''
-      if (nexusUser) {
-        const priority = Math.max(0, aiProviders.findIndex((item) => item.id === id))
-        const saveResponse = await fetch('/api/ai-keys', {
-          method: suppliedKey ? 'PUT' : 'PATCH',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(suppliedKey
-            ? { provider: id, apiKey: suppliedKey, model, priority }
-            : { provider: id, model, priority }),
-        })
-        const savePayload = await saveResponse.json().catch(() => ({})) as { error?: string; saved?: boolean; updated?: boolean }
-        stored = saveResponse.ok
-        if (!stored) storageMessage = ' Provider validated, but NEXUS could not save settings: ' + (savePayload.error || 'database request failed')
-      } else if (suppliedKey) {
-        storageMessage = ' Validated for this tab only. Sign in to NEXUS to save it securely across devices.'
-      }
-      if (stored) setSavedAiProviders((items) => items.includes(id) ? items : [...items, id])
       updateAiProvider(id, {
-        apiKey: stored ? '' : suppliedKey,
+        apiKey: suppliedKey,
         models,
         model,
         status: 'valid',
-        message: (stored ? 'Saved securely in your NEXUS account. ' : '') + models.length + ' compatible models loaded.' + storageMessage,
+        message: models.length + ' compatible models loaded. Choose a model, then save this key to the shared vault.',
       })
-      if (stored) showToast(entry.label + ' key saved securely to NEXUS')
-      else showToast(entry.label + ' key validated')
+      showToast(entry.label + ' key validated')
     } catch (reason) {
       updateAiProvider(id, { status: 'invalid', message: reason instanceof Error ? reason.message : 'Could not validate provider.' })
     } finally {
@@ -846,19 +770,49 @@ export default function App() {
     }
   }
 
-  function moveAiProvider(id: AiProviderId, direction: -1 | 1) {
-    const index = aiProviders.findIndex((item) => item.id === id)
-    const nextIndex = index + direction
-    if (index < 0 || nextIndex < 0 || nextIndex >= aiProviders.length) return
-    const next = [...aiProviders]
-    ;[next[index], next[nextIndex]] = [next[nextIndex], next[index]]
-    setAiProviders(next)
-    void persistProviderSettings(next)
+  async function saveAiProvider(id: AiProviderId) {
+    const entry = aiProviders.find((item) => item.id === id)
+    if (!entry || !entry.apiKey.trim() || entry.status !== 'valid') return
+    if (!adminAuthenticated) {
+      updateAiProvider(id, { message: 'Unlock the CGA admin vault before saving keys to NEXUS.' })
+      return
+    }
+    setAiTesting(id)
+    updateAiProvider(id, { message: 'Encrypting and saving this key to the shared NEXUS database…' })
+    try {
+      const count = savedAiKeys.filter((item) => item.provider === id).length
+      const response = await fetch('/api/ai-keys', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          provider: id,
+          apiKey: entry.apiKey.trim(),
+          label: entry.label + ' Key ' + (count + 1),
+          model: entry.model,
+          priority: savedAiKeys.length,
+        }),
+      })
+      const payload = await response.json().catch(() => ({})) as { saved?: boolean; error?: string }
+      if (!response.ok || !payload.saved) throw new Error(payload.error || 'The NEXUS key vault could not save this key.')
+      await refreshSavedAiKeys()
+      updateAiProvider(id, {
+        apiKey: '',
+        status: 'idle',
+        message: 'Saved as a separate encrypted key in the shared NEXUS vault. You can add another key for this provider.',
+      })
+      showToast(entry.label + ' key saved to NEXUS')
+    } catch (error) {
+      updateAiProvider(id, { message: error instanceof Error ? error.message : 'Could not save this provider key.' })
+    } finally {
+      setAiTesting(null)
+    }
   }
 
   function providerPayload() {
-    return aiProviders.filter((p) => p.status === 'valid' && p.model.trim() && (p.apiKey.trim() || savedAiProviders.includes(p.id)))
-      .map(({id,apiKey,model}) => ({id,apiKey,model}))
+    return aiProviders
+      .filter((provider) => provider.status === 'valid' && provider.apiKey.trim() && provider.model.trim())
+      .map(({ id, apiKey, model }) => ({ id, apiKey, model }))
   }
 
   async function checkEmailDelivery() {
@@ -885,7 +839,7 @@ export default function App() {
   async function generateAiReport() {
     if (!analysis) return
     const providers = providerPayload()
-    if (!providers.length && !savedAiProviders.length) { setAiReport('Add and validate at least one AI provider, or sign in to load saved NEXUS keys.'); return }
+    if (!providers.length && !(adminAuthenticated && savedAiKeys.length)) { setAiReport('Unlock the CGA admin vault and add a provider key, or enter a temporary key above.'); return }
     setAiReportBusy(true); setAiReport('')
     try {
       const moments = keyMoments.map(({move}) => ({
@@ -1690,35 +1644,64 @@ export default function App() {
               </select>
             </label>
             <div className="cga-nexus-account-card">
-              <div className="cga-report-section-label">NEXUS AI ACCOUNT · ENCRYPTED KEY SYNC</div>
-              <p>Sign in with your existing NEXUS AI account. Provider keys are encrypted with the NEXUS AES-256-GCM format and stored under your account only; CGA never returns saved key contents to the browser.</p>
-              {nexusUser ? (
-                <div className="cga-nexus-account-row">
-                  <div><strong>{nexusUser.email}</strong><small>Connected · {savedAiProviders.length} saved provider key(s)</small></div>
-                  <button className="cga-button cga-button-quiet" type="button" onClick={() => void signOutOfNexus()} disabled={nexusAuthBusy}>Sign out</button>
-                </div>
+              <div className="cga-report-section-label">CGA ADMIN KEY VAULT · NEXUS DATABASE</div>
+              <p>NEXUS is used only as encrypted database storage. No NEXUS account or subscription is required. Unlock the CGA admin vault to add, reorder and remove shared provider keys. Key contents stay server-side and are never returned to this page.</p>
+              <div className="cga-nexus-status" role="status">{nexusDbStatus}</div>
+              {adminAuthenticated ? (
+                <>
+                  <div className="cga-nexus-account-row">
+                    <div><strong>CGA Admin · {savedAiKeys.length} saved provider key(s)</strong><small>Shared encrypted vault · no per-user key limit</small></div>
+                    <button className="cga-button cga-button-quiet" type="button" onClick={() => void signOutAdmin()} disabled={adminAuthBusy}>Lock vault</button>
+                  </div>
+                  {savedAiKeys.length ? (
+                    <div className="cga-saved-key-list">
+                      {savedAiKeys.map((key, index) => (
+                        <div className="cga-provider-row" key={key.id}>
+                          <div className="cga-provider-heading">
+                            <strong>{index + 1}. {key.label}</strong>
+                            <span className="cga-provider-status is-valid">{key.enabled ? key.provider.toUpperCase() + ' · ACTIVE' : key.provider.toUpperCase() + ' · DISABLED'}</span>
+                          </div>
+                          <small className="cga-field-help">{key.model || 'Provider default model'} · {key.lastUsedAt ? 'Last used ' + key.lastUsedAt : 'Not used yet'}</small>
+                          <div className="cga-provider-actions">
+                            <button className="cga-button cga-button-quiet" type="button" onClick={() => void moveSavedAiKey(key.id, -1)} disabled={index === 0} aria-label={'Move ' + key.label + ' up'}>↑</button>
+                            <button className="cga-button cga-button-quiet" type="button" onClick={() => void moveSavedAiKey(key.id, 1)} disabled={index === savedAiKeys.length - 1} aria-label={'Move ' + key.label + ' down'}>↓</button>
+                            <button className="cga-button cga-button-quiet" type="button" onClick={() => void removeSavedAiKey(key.id)}>Remove key</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <small className="cga-field-help">No keys saved yet. Validate a provider key below, then save it to the vault.</small>
+                  )}
+                </>
               ) : (
                 <>
-                  <label className="cga-field-label">NEXUS account email
-                    <input className="cga-field" type="email" autoComplete="username" value={nexusEmail} onChange={(event) => setNexusEmail(event.target.value)} placeholder="Your NEXUS AI email" />
+                  <label className="cga-field-label">CGA admin passcode
+                    <input
+                      className="cga-field"
+                      type="password"
+                      autoComplete="current-password"
+                      value={adminPassword}
+                      onChange={(event) => setAdminPassword(event.target.value)}
+                      onKeyDown={(event) => { if (event.key === 'Enter' && adminPassword) void signInToAdmin() }}
+                      placeholder="Enter the CGA_ADMIN_PASSWORD set in Vercel"
+                    />
                   </label>
-                  <label className="cga-field-label">NEXUS password
-                    <input className="cga-field" type="password" autoComplete="current-password" value={nexusPassword} onChange={(event) => setNexusPassword(event.target.value)} placeholder="Your NEXUS AI password" />
-                  </label>
-                  <button className="cga-button cga-button-primary" type="button" onClick={() => void signInToNexus()} disabled={nexusAuthBusy || !nexusEmail.trim() || !nexusPassword}>{nexusAuthBusy ? 'Connecting…' : 'Connect NEXUS account'}</button>
+                  <button className="cga-button cga-button-primary" type="button" onClick={() => void signInToAdmin()} disabled={adminAuthBusy || adminPassword.length < 16}>
+                    {adminAuthBusy ? 'Unlocking…' : 'Unlock CGA Admin Vault'}
+                  </button>
                 </>
               )}
-              <div className="cga-nexus-status" role="status">{nexusDbStatus}</div>
-              {nexusAuthMessage && <small className="cga-field-help">{nexusAuthMessage}</small>}
+              {adminAuthMessage && <small className="cga-field-help">{adminAuthMessage}</small>}
             </div>
             <div className="cga-ai-provider-settings">
-              <div className="cga-report-section-label">AI PROVIDERS · FALLBACK ORDER</div>
-              <p>Enter keys for one or more providers. CGA validates the key and loads supported models automatically when you leave the field. The same fallback order powers the Coach and AI-written game reports.</p>
-              {aiProviders.map((provider, index) => (
+              <div className="cga-report-section-label">AI PROVIDERS · ADD MULTIPLE KEYS</div>
+              <p>Validate a key, choose its model, then save it to NEXUS. Each save creates a separate encrypted record, so adding another key for the same provider never overwrites an existing one. Saved keys are tried in the order shown above.</p>
+              {aiProviders.map((provider) => (
                 <div className="cga-provider-row" key={provider.id}>
                   <div className="cga-provider-heading">
-                    <strong>{index + 1}. {provider.label}</strong>
-                    <span className={'cga-provider-status is-' + provider.status}>{savedAiProviders.includes(provider.id) && !provider.apiKey ? 'SAVED IN NEXUS' : provider.status === 'valid' ? 'READY' : provider.status === 'testing' ? 'TESTING' : provider.status === 'invalid' ? 'CHECK KEY' : 'NOT SET'}</span>
+                    <strong>{provider.label}</strong>
+                    <span className={'cga-provider-status is-' + provider.status}>{provider.status === 'valid' ? 'VALIDATED' : provider.status === 'testing' ? 'TESTING' : provider.status === 'invalid' ? 'CHECK KEY' : 'READY TO ADD'}</span>
                   </div>
                   <input
                     className="cga-field"
@@ -1726,25 +1709,14 @@ export default function App() {
                     autoComplete="off"
                     value={provider.apiKey}
                     onChange={(event) => updateAiProvider(provider.id, { apiKey: event.target.value, status: 'idle', message: '', models: [] })}
-                    onBlur={() => { if (provider.apiKey.trim().length >= 12 && provider.status !== 'valid') void testAiProvider(provider.id) }}
-                    placeholder={savedAiProviders.includes(provider.id) && !provider.apiKey ? 'Saved securely · enter a new key to replace' : provider.id === 'gemini' ? 'Gemini API key · auto-validates on blur' : provider.label + ' API key · auto-validates on blur'}
+                    placeholder={provider.label + ' API key · add another key any time'}
                     aria-label={provider.label + ' API key'}
                   />
                   {provider.models.length ? (
                     <select
                       className="cga-field cga-provider-model"
                       value={provider.model}
-                      onChange={(event) => {
-                        const model = event.target.value
-                        updateAiProvider(provider.id, {
-                          model,
-                          status: (provider.apiKey.trim() || savedAiProviders.includes(provider.id)) && provider.models.includes(model) ? 'valid' : 'idle',
-                          message: provider.models.includes(model) ? 'Model selected.' : 'Select a model returned by the provider.',
-                        })
-                        if (nexusUser && savedAiProviders.includes(provider.id)) {
-                          void fetch('/api/ai-keys', { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: provider.id, model, priority: index }) })
-                        }
-                      }}
+                      onChange={(event) => updateAiProvider(provider.id, { model: event.target.value, message: 'Model selected. Save this key to the shared vault.' })}
                       aria-label={provider.label + ' model'}
                     >
                       {provider.models.map((model) => <option key={model} value={model}>{model}</option>)}
@@ -1753,23 +1725,23 @@ export default function App() {
                     <input
                       className="cga-field cga-provider-model"
                       value={provider.model}
-                      onChange={(event) => updateAiProvider(provider.id, { model: event.target.value, status: 'idle', message: 'Validate the key to load supported model names.' })}
-                      placeholder="Test key to load available models"
+                      onChange={(event) => updateAiProvider(provider.id, { model: event.target.value, status: 'idle', message: 'Validate the key to load supported models.' })}
+                      placeholder="Model is selected automatically after validation"
                       aria-label={provider.label + ' model'}
                     />
                   )}
                   <div className="cga-provider-actions">
-                    <button className="cga-button" type="button" onClick={() => void testAiProvider(provider.id)} disabled={aiTesting !== null}>
-                      {aiTesting === provider.id ? 'Testing…' : 'Test & load models'}
+                    <button className="cga-button" type="button" onClick={() => void testAiProvider(provider.id)} disabled={aiTesting !== null || !provider.apiKey.trim()}>
+                      {aiTesting === provider.id ? 'Working…' : 'Test & load models'}
                     </button>
-                    <button className="cga-button cga-button-quiet" type="button" onClick={() => moveAiProvider(provider.id, -1)} disabled={index === 0} aria-label={'Move ' + provider.label + ' up'}>↑</button>
-                    <button className="cga-button cga-button-quiet" type="button" onClick={() => moveAiProvider(provider.id, 1)} disabled={index === aiProviders.length - 1} aria-label={'Move ' + provider.label + ' down'}>↓</button>
+                    <button className="cga-button cga-button-primary" type="button" onClick={() => void saveAiProvider(provider.id)} disabled={!adminAuthenticated || aiTesting !== null || provider.status !== 'valid' || !provider.apiKey.trim()}>
+                      Save another key
+                    </button>
                   </div>
-                  {savedAiProviders.includes(provider.id) && <button className="cga-button cga-button-quiet" type="button" onClick={() => void removeSavedAiProvider(provider.id)}>Remove saved key</button>}
                   {provider.message && <small className="cga-field-help">{provider.message}</small>}
                 </div>
               ))}
-              <div className="cga-settings-note">Privacy: when signed in, provider keys are encrypted on the server and saved per NEXUS account. Saved key contents are never sent back to the browser; only provider/model metadata is returned. Without NEXUS sign-in, a key remains in this tab only and is cleared when you reload.</div>
+              <div className="cga-settings-note">Privacy: saved provider keys are encrypted with the NEXUS AES-256-GCM key and stored in the shared Turso database. Plaintext keys are only decrypted server-side when an AI request needs them. CGA admin access has no subscription fee; calls to external AI providers remain subject to their own pricing and quotas.</div>
             </div>
             <div className="cga-settings-note">
     {settings.engineBuild === 'full'

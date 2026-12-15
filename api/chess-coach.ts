@@ -1,6 +1,7 @@
 import { generateText } from 'ai'
 import { Chess, type Square } from 'chess.js'
-import { getNexusUser, loadStoredProviderConfigs } from '../src/lib/server/nexus-db.js'
+import { loadCgaProviderConfigs, markCgaProviderKeyUsed } from '../src/lib/server/cga-key-vault.js'
+import { isAdminAuthenticated } from '../src/lib/server/admin-auth.js'
 
 type RequestLike = {
   method?: string
@@ -12,7 +13,7 @@ type ResponseLike = {
   json(payload: unknown): void
 }
 type ProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
-type ProviderConfig = { id: ProviderId; apiKey: string; model: string }
+type ProviderConfig = { id: ProviderId; apiKey: string; model: string; keyId?: string }
 
 const PROVIDER_ENDPOINTS: Record<ProviderId, string> = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
@@ -75,7 +76,7 @@ function safePv(fen: string, candidate: unknown) {
 function parseProviders(value: unknown): ProviderConfig[] {
   if (!Array.isArray(value)) return []
   const allowed = new Set(['gemini', 'openai', 'orcarouter', 'openrouter', 'groq'])
-  return value.slice(0, 5).flatMap((item) => {
+  return value.flatMap((item) => {
     if (!item || typeof item !== 'object') return []
     const entry = item as Record<string, unknown>
     const id = String(entry.id || '')
@@ -199,23 +200,24 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
   } : null
   let providers = parseProviders(body.providers)
   try {
-    const nexusUser = await getNexusUser(req)
-    if (nexusUser) {
-      const saved = await loadStoredProviderConfigs(nexusUser.id)
-      if (saved.length) {
-        providers = saved.map(({ id, apiKey, model }) => ({
-          id,
-          apiKey,
-          model: model || defaultProviderModel(id),
-        }))
+    const saved = await loadCgaProviderConfigs()
+    if (saved.length) {
+      if (!isAdminAuthenticated(req)) {
+        send(res, 401, { error: 'Unlock the CGA admin vault to use its shared AI provider keys.' })
+        return
       }
+      providers = saved.map(({ keyId, id, apiKey, model }) => ({
+        keyId,
+        id,
+        apiKey,
+        model: model || defaultProviderModel(id),
+      }))
     }
   } catch (error) {
-    // A temporary DB outage should not discard a user's explicitly supplied
-    // in-memory key. Saved-key mode is used whenever it can be read securely.
-    console.error('[CGA] NEXUS saved-key lookup failed:', error instanceof Error ? error.message : 'database lookup failed')
+    // Keep explicitly supplied in-memory keys usable if the shared vault is temporarily unavailable.
+    console.error('[CGA] NEXUS shared-key lookup failed:', error instanceof Error ? error.message : 'database lookup failed')
     if (!providers.length) {
-      send(res, 503, { error: 'Could not load saved NEXUS AI provider keys. Check the CGA Turso database environment.' })
+      send(res, 503, { error: 'Could not load the shared NEXUS AI provider keys. Check the cgaproduction database settings.' })
       return
     }
   }
@@ -251,7 +253,7 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
         headers: {
           Authorization: 'Bearer ' + provider.apiKey,
           'Content-Type': 'application/json',
-          ...(provider.id === 'openrouter' ? { 'HTTP-Referer': 'https://cga-chess-analyser-coral.vercel.app', 'X-Title': 'CGA Chess Studio' } : {}),
+          ...(provider.id === 'openrouter' ? { 'HTTP-Referer': 'https://cgaproduction.vercel.app', 'X-Title': 'CGA Chess Studio' } : {}),
         },
         body: JSON.stringify({
           model: provider.model,
@@ -276,6 +278,11 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
       if (!answer) {
         failures.push(provider.id + ': empty response')
         continue
+      }
+      if (provider.keyId) {
+        try { await markCgaProviderKeyUsed(provider.keyId) } catch (error) {
+          console.error('[CGA] Could not update provider-key usage metadata:', error instanceof Error ? error.message : 'metadata update failed')
+        }
       }
       send(res, 200, {
         text: answer,

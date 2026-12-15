@@ -112,18 +112,23 @@ NEXUS AI naming:
 For Gmail, use an App Password rather than the regular account password. The SMTP check runs Nodemailer's \`transporter.verify()\` and sends no email. Optional \`RESEND_API_KEY\` and a server-configured sender can be used as a fallback. Do not enter SMTP secrets in the browser, commit them to GitHub, or send them in chat. CGA's email API has a basic per-instance rate limit; add authentication or abuse protection before exposing reports to a large anonymous audience.
 
 
-## NEXUS AI account and encrypted provider-key sync
+## NEXUS shared encrypted provider-key vault
 
-CGA can connect to the existing NEXUS Platform account and Turso/libSQL database. Sign in inside **Settings → NEXUS AI account** using the same NEXUS email and password. CGA creates a NEXUS-compatible server session on the shared database; this does not need to change or read the browser's NEXUS-domain cookie.
+CGA uses the existing NEXUS Platform Turso/libSQL database **only as storage**. CGA does not require a NEXUS user account, email, password, or paid NEXUS plan.
 
-When signed in, provider API keys are saved in the existing \`user_api_keys\` table using the same AES-256-GCM format and \`SECRETS_ENCRYPTION_KEY\` as NEXUS. Each row is scoped to the authenticated NEXUS \`user_id\`. The browser receives provider names, model selections and status metadata only; key ciphertext and plaintext are server-only. The signed-in user can replace or remove their own saved keys. Without sign-in, keys remain in the current tab only.
+The CGA admin unlock is separate from NEXUS identity. Set a server-only `CGA_ADMIN_PASSWORD` (at least 16 characters) in the `cgaproduction` Vercel project. The app exchanges it for a short-lived, HttpOnly, Secure, SameSite admin cookie. The password itself is never stored in the database or returned to the browser. Admin unlock attempts are rate-limited.
 
-Configure these server-only variables on the **CGA Vercel project** (Production, Preview and Development as appropriate):
+The shared `cga_provider_keys` table stores independent records for each provider key. There is no one-key-per-provider constraint: multiple Gemini, OpenAI, OrcaRouter, OpenRouter, and Groq keys can be added, individually labelled, ordered, enabled, and removed. Each key is encrypted server-side using the NEXUS-compatible AES-256-GCM format. The browser receives metadata only; plaintext keys are decrypted inside server functions when an authorized AI request uses them.
 
-- \`TURSO_DATABASE_URL\` — same database URL as the NEXUS \`nexusai\` project.
-- \`TURSO_AUTH_TOKEN\` — copy the sensitive token directly from NEXUS Vercel settings. Never paste it into chat or commit it.
-- \`SECRETS_ENCRYPTION_KEY\` — same NEXUS encryption secret, so existing saved NEXUS keys can be decrypted.
+CGA's AI Coach and written game report use the shared key list in fallback order. The shared vault is admin-only; stored keys are not made available to anonymous visitors. Temporary keys can still be validated and used in the current tab without being saved. External provider usage remains subject to each provider's own pricing, quotas, and terms.
 
-CGA also creates \`cga_user_provider_settings\` for per-user model and fallback-order preferences. It does not create a second identity store.
+Configure these server-only variables on the **cgaproduction Vercel project** (Production; add Preview/Development too when needed):
+
+- `TURSO_DATABASE_URL` — same NEXUS database URL as the `nexusai` project.
+- `TURSO_AUTH_TOKEN` — copy the sensitive token directly from NEXUS Vercel settings. Never paste it into chat or commit it.
+- `SECRETS_ENCRYPTION_KEY` — same NEXUS encryption secret, so CGA can encrypt/decrypt secrets using the NEXUS-compatible format.
+- `CGA_ADMIN_PASSWORD` — a new CGA-only admin passcode of at least 16 characters. Do not reuse your NEXUS password.
+
+CGA creates the `cga_provider_keys` table and indexes automatically on the first successful database request. It does not read or modify NEXUS user sessions or the NEXUS `user_api_keys` table.
 
 **Stockfish startup recovery:** Full remains the default. If the Full worker fails to initialise within its startup window, the app switches to Lite automatically so the board can still analyse positions. PGN game review also retries with Lite and records the engine actually used in the report.

@@ -31,7 +31,7 @@ for (const engine of engines) {
       )
     }
     copyFileSync(source, join(publicDir, filename))
-    process.stdout.write('[CGA] Copied ' + engine.label + ': ' + filename + '\\n')
+    process.stdout.write('[CGA] Copied ' + engine.label + ': ' + filename + '\n')
   }
 }
 

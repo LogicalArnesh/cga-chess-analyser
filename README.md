@@ -10,11 +10,15 @@ A responsive chess analysis workspace built by **Arnesh**. CGA combines a clear,
 - **Candidate lines:** configurable MultiPV lines, live evaluation, depth display, and best-move arrows.
 - **Move labels:** Brilliant, Great, Best, Excellent, Good, Book, Inaccuracy, Mistake, Blunder, and Missed Win have distinct icons in the move explorer and report. These are CGA engine-based heuristics, not official Chess.com classifications.
 - **AI Chess Coach:** an optional language-model assistant explains the current FEN, selected move, and validated Stockfish line. AI requests are sent only after you press Ask and may incur AI Gateway usage charges.
-- **Game analysis:** import a PGN by pasting it or selecting a .pgn file; review every move with accuracy, average centipawn loss, and move classifications.
+- **Chess.com imports:** paste a Chess.com PGN, upload `.pgn` / `.txt` files, or paste a public monthly archive API URL (`https://api.chess.com/pub/player/USERNAME/games/YYYY/MM/pgn`). Bulk monthly PGNs are split into games so you can choose the game to review.
 - **Save and revisit:** save ordinary board sessions and analysed games to the browser's local game library; reopen or delete saved games. Saving from a move-review screen preserves the complete analysed game.
+- **FEN positions:** paste a Chess.com FEN or upload a `.fen` file to load and evaluate a single position with Stockfish. FEN describes one position, not the move history, so full-game move classifications and accuracy require PGN.
+- **Annotated PGN handling:** clock/evaluation comments and user comments are ignored for move replay, and side variations are removed from the parser input so the main line can be analysed. The original PGN text is retained in the saved report/export.
 - **Exports:** download the current game as PGN, current position as FEN, game data as JSON, or an analysed report as PDF / annotated PGN.
 - **Appearance settings:** tournament green, classic brown, ocean blue, and violet boards; classic, bold, and minimal piece outlines.
 - **Responsive layout:** desktop three-column workspace with an adaptive tablet and phone layout.
+
+The public Chess.com archive importer is served by `api/chess-com-archive.ts`. It only accepts the official `api.chess.com` monthly PGN path and fetches the archive server-side; it does not accept arbitrary URLs.
 
 ## Run locally
 

@@ -180,7 +180,7 @@ function buildPdf(analysis: GameAnalysis): Blob {
   const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 32))
   const pageStreams = [overviewPage(analysis, 1, movePageCount + 1)]
   for (let index = 0; index < movePageCount; index++) {
-    pageStreams.push(movePages(analysis, index * 34, index + 2, movePageCount + 1))
+    pageStreams.push(movePages(analysis, index * 32, index + 2, movePageCount + 1))
   }
   const objects: string[] = []
   const pageRefs: string[] = []

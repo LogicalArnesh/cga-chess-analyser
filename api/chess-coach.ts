@@ -1,6 +1,6 @@
 import { generateText } from 'ai'
 import { Chess, type Square } from 'chess.js'
-import { getNexusUser, loadStoredProviderConfigs } from '../src/lib/server/nexus-db'
+import { getNexusUser, loadStoredProviderConfigs } from '../src/lib/server/nexus-db.js'
 
 type RequestLike = {
   method?: string

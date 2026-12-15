@@ -7,7 +7,7 @@ import {
   hashToken,
   isSameOrigin,
   verifyNexusPassword,
-} from '../src/lib/server/nexus-db'
+} from '../src/lib/server/nexus-db.js'
 
 type RequestLike = IncomingMessage & { body?: unknown }
 type ResponseLike = ServerResponse & {

@@ -7,7 +7,7 @@ type ResponseLike = {
   status(code: number): ResponseLike
   json(payload: unknown): void
 }
-import { getNexusUser, getStoredApiKey } from '../src/lib/server/nexus-db'
+import { getNexusUser, getStoredApiKey } from '../src/lib/server/nexus-db.js'
 
 type ProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
 

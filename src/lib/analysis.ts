@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js'
-import type { AnalyzedMove, GameAnalysis, MoveClassification, MoveStats, EngineLine } from '../types/chess'
+import type { AnalyzedMove, EngineBuild, GameAnalysis, MoveClassification, MoveStats, EngineLine } from '../types/chess'
 import { getEngine } from './engine'
 import { uid as uuidv4 } from './id'
 import { cleanPgnForMainline } from './chess-import'
@@ -79,6 +79,7 @@ export async function analyseGame(
   options: {
     depth?: number
     multipv?: number
+    engineBuild?: EngineBuild
     movetimeMs?: number
     onProgress?: (current: number, total: number) => void
   } = {},
@@ -106,7 +107,7 @@ export async function analyseGame(
   } catch {
     throw new Error('The PGN contains an invalid starting FEN position.')
   }
-  const engine = getEngine()
+  const engine = getEngine(options.engineBuild ?? 'lite')
   await engine.init()
   // Two lines are enough to compare candidate moves without slowing every position with 3–4 lines.
   engine.applySettings({ depth, multipv: 2 })

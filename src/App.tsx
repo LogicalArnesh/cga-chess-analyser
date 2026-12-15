@@ -909,7 +909,7 @@ export default function App() {
             <div className="cga-engine-bar"><i style={{ width: evalBar + '%' }} /></div>
             <div className="cga-engine-subline">
               <span><i className="cga-live-dot" /> Stockfish 19 {settings.engineBuild === 'full' ? 'Full · single-thread' : 'Lite · single-thread'}</span>
-              <span>{analysing ? 'Thinking…' : ready ? 'Ready' : 'Starting'}</span>
+              <span>{analysing ? 'Thinking…' : ready ? 'Ready' : settings.engineBuild === 'full' ? 'Loading ~94 MB…' : 'Starting'}</span>
             </div>
             <div className="cga-engine-lines">
               {lines.slice(0, settings.multipv).map((line) => (
@@ -919,7 +919,7 @@ export default function App() {
                   <code>{line.pv.slice(0, 7).join(' ')}</code>
                 </div>
               ))}
-              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : 'Engine initialising…'}</div>}
+              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : settings.engineBuild === 'full' ? 'Loading the Full neural network. First load can take longer…' : 'Engine initialising…'}</div>}
             </div>
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>

@@ -201,18 +201,7 @@ export default function App() {
     }
   }, [history, cursor, ready, busy, startInfinite, stop])
 
-  useEffect(() => {
-    if (analysis || !ready || !lines.length || cursor <= 0) return
-    const index = cursor - 1
-    const played = liveMoveReviews[index]
-    if (!played || played.fenAfter !== fen || played.classification || played.evalBeforeWhite === null) return
-    const top = lines.find((line) => line.multipv === 1) || lines[0]
-    if (!top || top.depth < Math.min(10, settings.engineDepth)) return
-    const afterWhite = engineScoreForWhite(top.score,chess.turn())
-    const loss = Math.max(0,played.color === 'w' ? played.evalBeforeWhite-afterWhite : afterWhite-played.evalBeforeWhite)
-    const classification = classifyLiveMoveLoss(loss,!!played.bestMove && played.uci === played.bestMove)
-    setLiveMoveReviews((previous)=>previous.map((item,i)=>i===index?{...item,evalAfterWhite:afterWhite,lossCp:loss,classification,depth:top.depth}:item))
-  },[analysis,ready,lines,cursor,liveMoveReviews,fen,settings.engineDepth,chess])
+
 
   const fen = history[cursor] || START
   const chess = useMemo(() => {
@@ -252,13 +241,26 @@ export default function App() {
         : currentMove.classification === 'mistake' || currentMove.classification === 'inaccuracy' ? 'warning' as const : 'good' as const
       return currentMove.uci.length >= 4 ? [{ square: currentMove.uci.slice(2, 4), label: CLASSIFICATION_LABELS[currentMove.classification].toUpperCase(), tone }] : []
     }
-    if (liveMoveFeedback) {
+    if (liveMoveFeedback?.classification) {
       const kind = liveMoveFeedback.classification
       const tone = kind === 'blunder' || kind === 'missed' ? 'danger' as const : kind === 'mistake' || kind === 'inaccuracy' ? 'warning' as const : 'good' as const
       return [{ square: liveMoveFeedback.uci.slice(2, 4), label: CLASSIFICATION_LABELS[kind].toUpperCase(), tone }]
     }
     return []
   }, [currentMove, liveMoveFeedback])
+
+  useEffect(() => {
+    if (analysis || !ready || !lines.length || cursor <= 0) return
+    const index = cursor - 1
+    const played = liveMoveReviews[index]
+    if (!played || played.fenAfter !== fen || played.classification || played.evalBeforeWhite === null) return
+    const top = lines.find((line) => line.multipv === 1) || lines[0]
+    if (!top || top.depth < Math.min(10, settings.engineDepth)) return
+    const afterWhite = engineScoreForWhite(top.score,chess.turn())
+    const loss = Math.max(0,played.color === 'w' ? played.evalBeforeWhite-afterWhite : afterWhite-played.evalBeforeWhite)
+    const classification = classifyLiveMoveLoss(loss,!!played.bestMove && played.uci === played.bestMove)
+    setLiveMoveReviews((previous)=>previous.map((item,i)=>i===index?{...item,evalAfterWhite:afterWhite,lossCp:loss,classification,depth:top.depth}:item))
+  },[analysis,ready,lines,cursor,liveMoveReviews,fen,settings.engineDepth,chess])
   const fairPlayStats = useMemo(() => {
     if (!analysis) return null
     const summarize = (side: 'w' | 'b') => {

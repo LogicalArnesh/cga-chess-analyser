@@ -38,5 +38,5 @@ for (const engine of engines) {
 const licenseSource = join(packageRoot, 'Copying.txt')
 if (existsSync(licenseSource)) {
   copyFileSync(licenseSource, join(publicDir, 'STOCKFISH-GPL-3.0.txt'))
-  process.stdout.write('[CGA] Copied Stockfish GPL-3.0 license notice\\n')
+  process.stdout.write('[CGA] Copied Stockfish GPL-3.0 license notice\n')
 }

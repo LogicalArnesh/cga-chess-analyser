@@ -87,7 +87,11 @@ export async function analyseGame(
   const depth = Math.max(8, Math.min(20, Math.floor(options.depth ?? 12)))
   const requestedMultiPv = Math.max(1, Math.min(4, Math.floor(options.multipv ?? 2)))
   // A bounded search budget prevents full-depth searches from multiplying across long games.
-  const moveTime = options.movetimeMs ?? Math.max(120, Math.min(300, depth * 15))
+  const moveTime = options.movetimeMs ?? (
+    options.engineBuild === 'full'
+      ? Math.max(450, Math.min(700, depth * 35))
+      : Math.max(120, Math.min(300, depth * 15))
+  )
 
   const cleanPgn = cleanPgnForMainline(pgn)
   const chess = new Chess()
@@ -219,6 +223,7 @@ export async function analyseGame(
     result: headers.Result || '*',
     date: headers.Date || new Date().toISOString().slice(0, 10),
     pgn: pgn.trim(),
+    engineBuild: options.engineBuild ?? 'lite',
     moves,
     accuracy: { white: accuracy('white'), black: accuracy('black') },
     stats,

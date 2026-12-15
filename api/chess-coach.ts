@@ -1,6 +1,7 @@
 import { generateText } from 'ai'
 import { Chess, type Square } from 'chess.js'
-import { getNexusUser, loadStoredProviderConfigs } from '../src/lib/server/nexus-db.js'
+import { loadCgaProviderConfigs } from '../src/lib/server/cga-key-vault.js'
+import { isAdminAuthenticated } from '../src/lib/server/admin-auth.js'
 
 type RequestLike = {
   method?: string
@@ -75,7 +76,7 @@ function safePv(fen: string, candidate: unknown) {
 function parseProviders(value: unknown): ProviderConfig[] {
   if (!Array.isArray(value)) return []
   const allowed = new Set(['gemini', 'openai', 'orcarouter', 'openrouter', 'groq'])
-  return value.slice(0, 5).flatMap((item) => {
+  return value.flatMap((item) => {
     if (!item || typeof item !== 'object') return []
     const entry = item as Record<string, unknown>
     const id = String(entry.id || '')
@@ -199,23 +200,23 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
   } : null
   let providers = parseProviders(body.providers)
   try {
-    const nexusUser = await getNexusUser(req)
-    if (nexusUser) {
-      const saved = await loadStoredProviderConfigs(nexusUser.id)
-      if (saved.length) {
-        providers = saved.map(({ id, apiKey, model }) => ({
-          id,
-          apiKey,
-          model: model || defaultProviderModel(id),
-        }))
+    const saved = await loadCgaProviderConfigs()
+    if (saved.length) {
+      if (!isAdminAuthenticated(req)) {
+        send(res, 401, { error: 'Unlock the CGA admin vault to use its shared AI provider keys.' })
+        return
       }
+      providers = saved.map(({ id, apiKey, model }) => ({
+        id,
+        apiKey,
+        model: model || defaultProviderModel(id),
+      }))
     }
   } catch (error) {
-    // A temporary DB outage should not discard a user's explicitly supplied
-    // in-memory key. Saved-key mode is used whenever it can be read securely.
-    console.error('[CGA] NEXUS saved-key lookup failed:', error instanceof Error ? error.message : 'database lookup failed')
+    // Keep explicitly supplied in-memory keys usable if the shared vault is temporarily unavailable.
+    console.error('[CGA] NEXUS shared-key lookup failed:', error instanceof Error ? error.message : 'database lookup failed')
     if (!providers.length) {
-      send(res, 503, { error: 'Could not load saved NEXUS AI provider keys. Check the CGA Turso database environment.' })
+      send(res, 503, { error: 'Could not load the shared NEXUS AI provider keys. Check the cgaproduction database settings.' })
       return
     }
   }

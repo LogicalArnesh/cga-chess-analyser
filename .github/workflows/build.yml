@@ -29,5 +29,8 @@ jobs:
           test -s public/stockfish-19-lite-single.js
           test -s public/stockfish-19-lite-single.wasm
 
+      - name: Test Chess.com PGN and FEN import
+        run: npm run test:import
+
       - name: Type-check and build
         run: npm run build

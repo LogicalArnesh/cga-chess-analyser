@@ -55,3 +55,27 @@ The Stockfish engine is a separate third-party component under **GPL-3.0**. Its 
 ## Credits
 
 **CGA Chess Studio — Developed by Arnesh.**
+
+
+## Crystal Blue premium studio
+
+- Crystal-blue marbled board tiles and matching deep-ocean interface surfaces inspired by the supplied board reference.
+- A redesigned multi-page PDF report: game overview, side-by-side accuracy and average CPL, move-quality counts, key moments, fair-play context and a complete move-by-move table.
+- A complete move table inside the app. Select any move to navigate the board to that position.
+- AI provider configuration for Gemini, OpenAI, OrcaRouter, OpenRouter and Groq. Each key can be validated against the provider model endpoint, its model list loaded, and its priority moved up/down. Failed requests cascade to the next validated provider.
+- Provider keys are kept in application memory only and are not persisted in localStorage. Reloading the page clears them. Provider APIs may charge for usage.
+- Email delivery through Resend: validate the Resend key, use a sender address on a verified domain, enter a recipient and send the branded PDF as an attachment.
+- Fair-play context compares the recorded game moves with the Stockfish top line. It is a review signal only: a single PGN cannot establish cheating or intent. Clock times, multiple games and platform-side evidence are not available to a standalone PGN analysis.
+- Reports and app chrome include CGA Chess Studio / CGA Analyser by Arnesh copyright attribution.
+
+### AI provider and email setup
+
+Open **Settings → AI providers**. Add any providers you want to use, press **Test & load models**, choose a model returned by the provider, and arrange the fallback order. Only successful, validated entries are sent to the coach endpoint. Keys are never stored in browser storage.
+
+For email, open the report's **Email report** panel. Use a Resend API key and an address belonging to a verified Resend domain. Verify the key, enter the recipient and send. The API key remains only in memory in the browser. Email delivery requires a configured, verified sender domain.
+
+AI provider and email API requests are external and may incur provider charges. CGA does not bundle or provide these third-party API accounts.
+
+### Fair-play interpretation
+
+CGA reports top-engine-move alignment as a transparent statistic per player, including the number of moves in the sample. It deliberately does not output a cheating probability or label a player as a cheater. Engine match rate and accuracy alone are not proof of misconduct.

@@ -1,130 +1,196 @@
+import { Chess, type Square } from 'chess.js'
 import type { GameAnalysis, MoveClassification } from '../types/chess'
 import { CLASSIFICATION_LABELS } from '../types/chess'
 import { downloadBlob } from './download'
 
+type RGB = [number, number, number]
+const NAVY: RGB = [7, 37, 67]
+const BLUE: RGB = [12, 91, 145]
+const SKY: RGB = [103, 202, 240]
+const ICE: RGB = [231, 246, 253]
+const PALE: RGB = [244, 250, 253]
+const INK: RGB = [22, 48, 70]
+const MUTED: RGB = [87, 112, 134]
+const RED: RGB = [178, 57, 63]
+const AMBER: RGB = [175, 112, 20]
+const GREEN: RGB = [30, 125, 105]
+const WHITE: RGB = [255, 255, 255]
+
 function ascii(value: string) {
-  return value
-    .normalize('NFKD')
+  return value.normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[–—]/g, '-')
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/[^\x20-\x7E]/g, '?')
 }
-
 function escapePdf(value: string) {
   return ascii(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
 }
-
-function wrapLine(value: string, width = 92): string[] {
-  const clean = ascii(value)
-  if (!clean) return ['']
-  const words = clean.split(/\s+/)
-  const rows: string[] = []
+function color(value: RGB) {
+  return value.map((part) => (part / 255).toFixed(3)).join(' ')
+}
+function rect(commands: string[], x: number, y: number, w: number, h: number, fill: RGB, stroke?: RGB) {
+  commands.push(color(fill) + ' rg ' + x + ' ' + y + ' ' + w + ' ' + h + ' re f')
+  if (stroke) commands.push(color(stroke) + ' RG 0.7 w ' + x + ' ' + y + ' ' + w + ' ' + h + ' re S')
+}
+function line(commands: string[], x1: number, y1: number, x2: number, y2: number, stroke: RGB, width = 0.8) {
+  commands.push(color(stroke) + ' RG ' + width + ' w ' + x1 + ' ' + y1 + ' m ' + x2 + ' ' + y2 + ' l S')
+}
+function text(commands: string[], value: string, x: number, y: number, size = 9, font = 'F1', fill: RGB = INK) {
+  commands.push(color(fill) + ' rg BT /' + font + ' ' + size + ' Tf ' + x + ' ' + y + ' Td (' + escapePdf(value) + ') Tj ET')
+}
+function wrap(value: string, width = 88) {
+  const words = ascii(value).split(/\s+/)
+  const result: string[] = []
   let row = ''
-
   for (const word of words) {
-    if (word.length > width) {
-      if (row) rows.push(row)
-      row = ''
-      for (let index = 0; index < word.length; index += width) {
-        rows.push(word.slice(index, index + width))
-      }
-      continue
-    }
+    if (!word) continue
     if (!row) row = word
     else if ((row + ' ' + word).length <= width) row += ' ' + word
-    else {
-      rows.push(row)
-      row = word
-    }
+    else { result.push(row); row = word }
   }
-
-  if (row) rows.push(row)
-  return rows
+  if (row) result.push(row)
+  return result
 }
-
-function formatScore(cp: number) {
+function bestSan(fen: string, uci: string) {
+  const match = uci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+  if (!match) return uci
+  try {
+    const board = new Chess(fen)
+    const move = board.move({
+      from: match[1].toLowerCase() as Square,
+      to: match[2].toLowerCase() as Square,
+      promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+    })
+    return move?.san || uci
+  } catch {
+    return uci
+  }
+}
+function score(cp: number) {
   if (Math.abs(cp) > 9000) {
     const mate = Math.max(1, Math.round((10000 - Math.abs(cp)) / 10))
-    return cp > 0 ? 'M' + mate : '-M' + mate
+    return (cp > 0 ? 'M' : '-M') + mate
   }
   const value = cp / 100
   return (value > 0 ? '+' : '') + value.toFixed(2)
 }
-
-function classificationLine(stats: Record<MoveClassification, number>) {
-  return (Object.keys(CLASSIFICATION_LABELS) as MoveClassification[])
-    .map((key) => CLASSIFICATION_LABELS[key] + ': ' + stats[key])
-    .join('   ')
+function statsTotal(analysis: GameAnalysis, key: MoveClassification) {
+  return analysis.stats.white[key] + analysis.stats.black[key]
 }
-
-function makePageStream(pageLines: string[], pageNumber: number, pageCount: number) {
-  const commands: string[] = []
-  commands.push('BT /F2 15 Tf 40 756 Td (CGA CHESS STUDIO) Tj ET')
-  commands.push('BT /F1 8 Tf 40 741 Td (GAME ANALYSIS REPORT - Developed by Arnesh) Tj ET')
-  commands.push('0.45 w 40 733 m 572 733 l S')
-  let y = 716
-
-  for (let index = 0; index < pageLines.length; index++) {
-    const line = pageLines[index]
-    const font = index === 0 && pageNumber === 1 ? 'F2' : 'F1'
-    const size = index === 0 && pageNumber === 1 ? 10 : 8.5
-    commands.push('BT /' + font + ' ' + size + ' Tf 40 ' + y + ' Td (' + escapePdf(line) + ') Tj ET')
-    y -= 13
+function sideEngineMatch(analysis: GameAnalysis, side: 'w' | 'b') {
+  const moves = analysis.moves.filter((move) => move.color === side)
+  const withBest = moves.filter((move) => !!move.bestMove)
+  const matches = withBest.filter((move) => move.uci === move.bestMove).length
+  return { sample: moves.length, checked: withBest.length, matches, rate: withBest.length ? Math.round(matches / withBest.length * 100) : 0 }
+}
+function brief(analysis: GameAnalysis) {
+  const blunders = statsTotal(analysis, 'blunder')
+  const mistakes = statsTotal(analysis, 'mistake')
+  const inaccuracies = statsTotal(analysis, 'inaccuracy')
+  if (blunders + mistakes + inaccuracies === 0) {
+    return 'The reviewed game contained no moves classified as blunders, mistakes or inaccuracies by CGA at the selected search settings.'
   }
-
-  commands.push('0.35 w 40 34 m 572 34 l S')
-  commands.push('BT /F1 7 Tf 40 21 Td (CGA Chess Studio - Local analysis export) Tj ET')
-  commands.push('BT /F1 7 Tf 500 21 Td (Page ' + pageNumber + ' of ' + pageCount + ') Tj ET')
+  return 'CGA flagged ' + blunders + ' blunder(s), ' + mistakes + ' mistake(s) and ' + inaccuracies + ' inaccuracy/ies. Review the highlighted moments to see where the evaluation shifted most.'
+}
+function header(commands: string[], title: string, page: number, total: number) {
+  rect(commands, 0, 744, 612, 48, NAVY)
+  rect(commands, 0, 741, 612, 3, SKY)
+  text(commands, 'CGA', 38, 764, 17, 'F2', WHITE)
+  text(commands, 'CHESS STUDIO  /  GAME ANALYSIS', 88, 767, 8, 'F2', [190, 230, 248])
+  text(commands, title, 38, 722, 11, 'F2', NAVY)
+  line(commands, 38, 710, 574, 710, [196, 221, 235], 0.8)
+  line(commands, 38, 38, 574, 38, [196, 221, 235], 0.7)
+  text(commands, 'CGA Chess Studio / CGA Analyser by Arnesh  |  Copyright 2026 Arnesh. All rights reserved.', 38, 23, 6.4, 'F1', MUTED)
+  text(commands, 'PAGE ' + page + ' / ' + total, 514, 23, 6.4, 'F2', MUTED)
+}
+function card(commands: string[], x: number, y: number, w: number, label: string, value: string, foot: string) {
+  rect(commands, x, y, w, 78, ICE, [205, 229, 241])
+  text(commands, label.toUpperCase(), x + 12, y + 58, 7, 'F2', MUTED)
+  text(commands, value, x + 12, y + 28, 24, 'F2', NAVY)
+  text(commands, foot, x + 12, y + 12, 7.5, 'F1', MUTED)
+}
+function overviewPage(analysis: GameAnalysis, page: number, total: number) {
+  const commands: string[] = []
+  header(commands, 'GAME OVERVIEW', page, total)
+  rect(commands, 38, 616, 536, 76, PALE, [211, 231, 241])
+  text(commands, analysis.white + '  vs  ' + analysis.black, 54, 660, 17, 'F2', NAVY)
+  text(commands, 'RESULT  ' + analysis.result + '     DATE  ' + analysis.date + '     PLY  ' + analysis.moves.length, 54, 638, 8.5, 'F1', MUTED)
+  card(commands, 38, 520, 258, 'White accuracy', analysis.accuracy.white + '%', 'Average centipawn loss: ' + analysis.averageCentipawnLoss.white)
+  card(commands, 314, 520, 260, 'Black accuracy', analysis.accuracy.black + '%', 'Average centipawn loss: ' + analysis.averageCentipawnLoss.black)
+  text(commands, 'MOVE QUALITY SUMMARY', 38, 493, 8, 'F2', BLUE)
+  const kinds: MoveClassification[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder', 'missed']
+  let x = 38
+  let y = 454
+  for (const kind of kinds) {
+    const label = CLASSIFICATION_LABELS[kind]
+    rect(commands, x, y, 104, 29, PALE, [218, 234, 243])
+    text(commands, label, x + 7, y + 17, 7.2, 'F2', kind === 'blunder' || kind === 'missed' ? RED : INK)
+    text(commands, String(statsTotal(analysis, kind)), x + 78, y + 9, 12, 'F2', NAVY)
+    x += 112
+    if (x > 460) { x = 38; y -= 37 }
+  }
+  const criticalY = y - 48
+  text(commands, 'BRIEF ANALYSIS', 38, criticalY, 8, 'F2', BLUE)
+  const summary = wrap(brief(analysis), 98)
+  summary.slice(0, 3).forEach((row, i) => text(commands, row, 38, criticalY - 18 - i * 13, 8.5, 'F1', INK))
+  const fairY = criticalY - 78
+  text(commands, 'FAIR-PLAY CONTEXT  /  ENGINE ALIGNMENT', 38, fairY, 8, 'F2', BLUE)
+  const white = sideEngineMatch(analysis, 'w')
+  const black = sideEngineMatch(analysis, 'b')
+  text(commands, 'White: ' + white.matches + ' of ' + white.checked + ' evaluated moves matched the recorded top engine move (' + white.rate + '%).', 38, fairY - 18, 8.2, 'F1', INK)
+  text(commands, 'Black: ' + black.matches + ' of ' + black.checked + ' evaluated moves matched the recorded top engine move (' + black.rate + '%).', 38, fairY - 32, 8.2, 'F1', INK)
+  rect(commands, 38, 88, 536, 54, [239, 247, 251], [205, 226, 238])
+  wrap('This is an engine-alignment review signal only. A single PGN cannot establish cheating or intent; timing, multiple games and platform-side evidence would be needed for a meaningful fair-play investigation.', 108)
+    .slice(0, 3).forEach((row, i) => text(commands, row, 50, 124 - i * 13, 7.2, 'F1', MUTED))
   return commands.join('\n')
 }
-
-/** Creates a multi-page PDF report without a runtime PDF dependency. */
-export function buildAnalysisPdf(analysis: GameAnalysis): Blob {
-  const reportLines: string[] = []
-  reportLines.push('Game: ' + analysis.white + ' vs ' + analysis.black)
-  reportLines.push('Result: ' + analysis.result + '    Date: ' + analysis.date + '    Moves: ' + analysis.moves.length)
-  reportLines.push('White accuracy: ' + analysis.accuracy.white + '%    Average CPL: ' + analysis.averageCentipawnLoss.white)
-  reportLines.push('Black accuracy: ' + analysis.accuracy.black + '%    Average CPL: ' + analysis.averageCentipawnLoss.black)
-  reportLines.push('')
-  reportLines.push('WHITE MOVE CLASSIFICATIONS')
-  reportLines.push(...wrapLine(classificationLine(analysis.stats.white), 92))
-  reportLines.push('BLACK MOVE CLASSIFICATIONS')
-  reportLines.push(...wrapLine(classificationLine(analysis.stats.black), 92))
-  reportLines.push('')
-  reportLines.push('MOVE-BY-MOVE REVIEW')
-
-  for (const move of analysis.moves) {
-    const color = move.color === 'w' ? 'White' : 'Black'
-    const best = move.bestMove ? ' | Best: ' + move.bestMove : ''
-    const before = formatScore(move.evalBefore)
-    const after = formatScore(move.evalAfter)
-    const flags = [
-      move.isCapture ? 'capture' : '',
-      move.isCheck ? 'check' : '',
-      move.isCastle ? 'castle' : '',
-      move.isPromotion ? 'promotion' : '',
-    ].filter(Boolean).join(', ')
-    const suffix = flags ? ' | ' + flags : ''
-    const base = move.color === 'w' ? move.moveNumber + '. ' : move.moveNumber + '... '
-    const line = base + move.san + ' (' + color + ') - ' + CLASSIFICATION_LABELS[move.classification] +
-      ' | eval ' + before + ' -> ' + after + best + suffix
-    reportLines.push(...wrapLine(line, 92))
+function movePages(analysis: GameAnalysis, start: number, page: number, total: number) {
+  const commands: string[] = []
+  header(commands, 'MOVE-BY-MOVE REVIEW', page, total)
+  text(commands, 'NO. / SIDE', 42, 690, 7, 'F2', MUTED)
+  text(commands, 'MOVE', 126, 690, 7, 'F2', MUTED)
+  text(commands, 'CLASSIFICATION', 192, 690, 7, 'F2', MUTED)
+  text(commands, 'EVAL BEFORE  >  AFTER', 326, 690, 7, 'F2', MUTED)
+  text(commands, 'ENGINE TOP MOVE', 470, 690, 7, 'F2', MUTED)
+  line(commands, 38, 682, 574, 682, [189, 220, 237], 0.8)
+  const selected = analysis.moves.slice(start, start + 32)
+  selected.forEach((move, index) => {
+    const y = 658 - index * 18
+    const critical = move.classification === 'blunder' || move.classification === 'mistake' || move.classification === 'inaccuracy' || move.classification === 'missed'
+    if (critical) rect(commands, 38, y - 5, 536, 16, move.classification === 'blunder' || move.classification === 'missed' ? [255, 240, 240] : [255, 248, 232])
+    else if (index % 2 === 0) rect(commands, 38, y - 5, 536, 16, PALE)
+    const side = move.color === 'w' ? 'White' : 'Black'
+    const prefix = move.color === 'w' ? move.moveNumber + '.' : move.moveNumber + '...'
+    text(commands, prefix + ' ' + side, 42, y, 7.3, 'F1', MUTED)
+    text(commands, move.san, 126, y, 8.2, 'F2', NAVY)
+    text(commands, CLASSIFICATION_LABELS[move.classification], 192, y, 7.1, 'F2',
+      move.classification === 'blunder' || move.classification === 'missed' ? RED :
+      move.classification === 'mistake' || move.classification === 'inaccuracy' ? AMBER : GREEN)
+    text(commands, score(move.evalBefore) + ' > ' + score(move.evalAfter), 326, y, 7.3, 'F1', INK)
+    const best = move.bestMove ? bestSan(move.fenBefore, move.bestMove) : '-'
+    text(commands, best, 470, y, 7.1, 'F1', BLUE)
+  })
+  const noteY = 72
+  text(commands, 'Move labels are CGA engine-based heuristics; they are not official Chess.com classifications.', 38, noteY, 7, 'F1', MUTED)
+  return commands.join('\n')
+}
+function buildPdf(analysis: GameAnalysis): Blob {
+  const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 32))
+  const pageStreams = [overviewPage(analysis, 1, movePageCount + 1)]
+  for (let index = 0; index < movePageCount; index++) {
+    pageStreams.push(movePages(analysis, index * 32, index + 2, movePageCount + 1))
   }
-
-  const linesPerPage = 49
-  const pageCount = Math.max(1, Math.ceil(reportLines.length / linesPerPage))
   const objects: string[] = []
   const pageRefs: string[] = []
+  const pageCount = pageStreams.length
   const firstPageObject = 3
-
-  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
-    const pageObjectId = firstPageObject + pageIndex * 2
+  for (let index = 0; index < pageCount; index++) {
+    const pageObjectId = firstPageObject + index * 2
     const contentObjectId = pageObjectId + 1
     pageRefs.push(pageObjectId + ' 0 R')
-    const pageLines = reportLines.slice(pageIndex * linesPerPage, (pageIndex + 1) * linesPerPage)
-    const stream = makePageStream(pageLines, pageIndex + 1, pageCount)
+    const stream = pageStreams[index]
     objects.push(
       pageObjectId + ' 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ' +
       '/Contents ' + contentObjectId + ' 0 R /Resources << /Font << /F1 ' +
@@ -136,12 +202,9 @@ export function buildAnalysisPdf(analysis: GameAnalysis): Blob {
       stream + '\nendstream endobj'
     )
   }
-
   const font1Id = firstPageObject + pageCount * 2
   const font2Id = font1Id + 1
-  objects.unshift(
-    '2 0 obj<< /Type /Pages /Kids [' + pageRefs.join(' ') + '] /Count ' + pageCount + ' >>endobj'
-  )
+  objects.unshift('2 0 obj<< /Type /Pages /Kids [' + pageRefs.join(' ') + '] /Count ' + pageCount + ' >>endobj')
   objects.unshift('1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj')
   objects.push(font1Id + ' 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj')
   objects.push(font2Id + ' 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>endobj')
@@ -153,15 +216,16 @@ export function buildAnalysisPdf(analysis: GameAnalysis): Blob {
     pdf += object + '\n'
   }
   const xref = pdf.length
-  pdf += 'xref\n0 ' + (objects.length + 1) + '\n'
-  pdf += '0000000000 65535 f \n'
+  pdf += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n'
   for (let index = 1; index < offsets.length; index++) {
     pdf += String(offsets[index]).padStart(10, '0') + ' 00000 n \n'
   }
   pdf += 'trailer<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF'
   return new Blob([pdf], { type: 'application/pdf' })
 }
-
+export function buildAnalysisPdf(analysis: GameAnalysis): Blob {
+  return buildPdf(analysis)
+}
 export function downloadPdf(analysis: GameAnalysis) {
   const safeWhite = analysis.white.replace(/[^a-z0-9_-]+/gi, '_')
   const safeBlack = analysis.black.replace(/[^a-z0-9_-]+/gi, '_')

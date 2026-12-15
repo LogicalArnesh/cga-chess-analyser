@@ -68,6 +68,8 @@ const pgnTwo = [
 const bulk = splitPgnGames(chessComPgn + '\n\n' + pgnTwo)
 assert.equal(bulk.length, 2, 'bulk PGN should split into separate games')
 assert.equal(pgnGameLabel(bulk[0], 0), 'Game 1 · PlayerOne vs PlayerTwo · 2026.12.15')
+const chess960Pgn = '[Event "Chess960"]\\n[White "A"]\\n[Black "B"]\\n[Variant "Chess960"]\\n\\n1. e4 e5 *'
+assert.equal(pgnGameLabel(chess960Pgn, 2), 'Game 3 · A vs B · Chess960', 'non-standard variants should be visible in the game picker')
 
 const fenPreambleAndPgn = afterE4Fen + '\n' + pgnTwo
 assert.equal(detectFenInput(fenPreambleAndPgn).matched, false, 'FEN preceding a PGN should not mask the game')

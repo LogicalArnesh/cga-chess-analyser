@@ -40,6 +40,7 @@ export interface GameAnalysis {
   result: string
   date: string
   pgn: string
+  engineBuild?: EngineBuild
   moves: AnalyzedMove[]
   accuracy: { white: number; black: number }
   stats: { white: MoveStats; black: MoveStats }

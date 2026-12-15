@@ -16,11 +16,14 @@ export type Arrow = { from: string; to: string; color?: string }
 
 type Promotion = { from: string; to: string; color: 'w' | 'b' }
 
+type BoardSquareMarker = { square: string; label: string; tone?: 'good' | 'warning' | 'danger' }
+
 type Props = {
   fen: string
   orientation?: 'white' | 'black'
   size?: number
   arrows?: Arrow[]
+  squareMarkers?: BoardSquareMarker[]
   lastMove?: { from: string; to: string } | null
   onMove?: (from: Square, to: Square, promotion?: 'q' | 'r' | 'b' | 'n') => boolean
   interactive?: boolean
@@ -152,6 +155,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
   orientation = 'white',
   size = 520,
   arrows = [],
+  squareMarkers = [],
   lastMove = null,
   onMove,
   interactive = true,
@@ -160,6 +164,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
 }: Props) {
   const [selected, setSelected] = useState<string | null>(null)
   const [promotion, setPromotion] = useState<Promotion | null>(null)
+  const markerBySquare = useMemo(() => new Map(squareMarkers.map((marker) => [marker.square, marker])), [squareMarkers])
   const pieces = useMemo(() => getPieceMap(fen), [fen])
   const chess = useMemo(() => {
     try { return new Chess(fen) } catch { return new Chess() }
@@ -285,6 +290,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
               {isLegalTarget && !piece && <span className="cga-legal-dot" />}
               {isLegalTarget && !!piece && <span className="cga-legal-capture" />}
               {piece && <PieceArtwork piece={piece} pieceSet={pieceSet} />}
+              {markerBySquare.has(square) && <span className={'cga-square-marker is-' + (markerBySquare.get(square)?.tone || 'warning')}>{markerBySquare.get(square)?.label}</span>}
               {fileIndex === 0 && (
                 <span className="cga-coordinate cga-rank" style={{ color: dark ? palette.light : palette.dark }}>{rank}</span>
               )}

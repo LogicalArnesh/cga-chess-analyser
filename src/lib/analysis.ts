@@ -3,6 +3,7 @@ import type { AnalyzedMove, EngineBuild, GameAnalysis, MoveClassification, MoveS
 import { getEngine } from './engine'
 import { uid as uuidv4 } from './id'
 import { cleanPgnForMainline } from './chess-import'
+import { parsePgnMoveTiming } from './chess-clock'
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -106,12 +107,13 @@ export async function analyseGame(
 
   // The move history is authoritative for custom Chess.com SetUp/FEN games.
   const startFen = history[0]?.before || headers.FEN || START_FEN
+  const moveTimings = parsePgnMoveTiming(pgn, startFen, headers.TimeControl || '')
   try {
     new Chess(startFen)
   } catch {
     throw new Error('The PGN contains an invalid starting FEN position.')
   }
-  const engine = getEngine(options.engineBuild ?? 'lite')
+  const engine = getEngine(options.engineBuild ?? 'full')
   await engine.init()
   // Two lines are enough to compare candidate moves without slowing every position with 3–4 lines.
   engine.applySettings({ depth, multipv: 2 })
@@ -180,6 +182,9 @@ export async function analyseGame(
         isCapture: !!played.captured,
         isCastle: played.san === 'O-O' || played.san === 'O-O-O',
         isPromotion: !!played.promotion,
+        clockRemainingSeconds: moveTimings[index]?.clockRemainingSeconds,
+        elapsedSeconds: moveTimings[index]?.elapsedSeconds,
+        timestamp: moveTimings[index]?.timestamp,
       })
   
       options.onProgress?.(index + 1, history.length)
@@ -223,7 +228,8 @@ export async function analyseGame(
     result: headers.Result || '*',
     date: headers.Date || new Date().toISOString().slice(0, 10),
     pgn: pgn.trim(),
-    engineBuild: options.engineBuild ?? 'lite',
+    engineBuild: options.engineBuild ?? 'full',
+    timeControl: headers.TimeControl || undefined,
     moves,
     accuracy: { white: accuracy('white'), black: accuracy('black') },
     stats,
@@ -240,4 +246,9 @@ export function formatEval(cp: number): string {
   const value = cp / 100
   const text = value.toFixed(2)
   return value > 0 ? '+' + text : text
+}
+
+
+export function classifyLiveMoveLoss(lossCp: number, playedIsBest: boolean): MoveClassification {
+  return classifyMove(Math.max(0, lossCp), playedIsBest, false, false, false, false)
 }

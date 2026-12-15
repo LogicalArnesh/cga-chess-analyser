@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
 import { useEngine } from './hooks/useEngine'
-import { analyseGame, formatEval } from './lib/analysis'
+import { analyseGame, classifyLiveMoveLoss, formatEval } from './lib/analysis'
 import {
   deleteAnalysis,
   deleteGame,
@@ -23,9 +23,16 @@ import { uid } from './lib/id'
 import { CLASSIFICATION_LABELS, type MoveClassification } from './types/chess'
 import { ClassificationBadge } from './components/ClassificationBadge'
 import { detectFenInput, parseChessComArchiveUrl, pgnGameLabel, splitPgnGames } from './lib/chess-import'
+import { formatClockSeconds } from './lib/chess-clock'
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 const SAMPLE = '[Event "CGA Training Game"]\n[White "Player One"]\n[Black "Player Two"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 1-0'
+
+type LiveMoveReview = {
+  id: string; fenBefore: string; fenAfter: string; san: string; uci: string; color: 'w' | 'b'
+  moveNumber: number; playedAt: number; evalBeforeWhite: number | null; bestMove: string
+  evalAfterWhite?: number; lossCp?: number; classification?: MoveClassification; depth?: number
+}
 
 type AiProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
 type AiProviderEntry = {
@@ -148,13 +155,15 @@ export default function App() {
   const [aiProviders, setAiProviders] = useState<AiProviderEntry[]>(AI_PROVIDER_DEFAULTS)
   const [aiTesting, setAiTesting] = useState<AiProviderId | null>(null)
   const [aiMeta, setAiMeta] = useState('')
-  const [resendApiKey, setResendApiKey] = useState('')
-  const [resendFrom, setResendFrom] = useState('')
-  const [resendTo, setResendTo] = useState('')
-  const [resendDomains, setResendDomains] = useState<Array<{id:string;name:string;status:string}>>([])
-  const [resendValid, setResendValid] = useState(false)
-  const [resendBusy, setResendBusy] = useState(false)
+  const [emailTo, setEmailTo] = useState('')
+  const [emailBusy, setEmailBusy] = useState(false)
+  const [emailReady, setEmailReady] = useState(false)
+  const [emailProvider, setEmailProvider] = useState('')
+  const [emailSender, setEmailSender] = useState('')
   const [emailStatus, setEmailStatus] = useState('')
+  const [liveMoveReviews, setLiveMoveReviews] = useState<LiveMoveReview[]>([])
+  const [aiReport, setAiReport] = useState('')
+  const [aiReportBusy, setAiReportBusy] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
@@ -192,6 +201,19 @@ export default function App() {
     }
   }, [history, cursor, ready, busy, startInfinite, stop])
 
+  useEffect(() => {
+    if (analysis || !ready || !lines.length || cursor <= 0) return
+    const index = cursor - 1
+    const played = liveMoveReviews[index]
+    if (!played || played.fenAfter !== fen || played.classification || played.evalBeforeWhite === null) return
+    const top = lines.find((line) => line.multipv === 1) || lines[0]
+    if (!top || top.depth < Math.min(10, settings.engineDepth)) return
+    const afterWhite = engineScoreForWhite(top.score,chess.turn())
+    const loss = Math.max(0,played.color === 'w' ? played.evalBeforeWhite-afterWhite : afterWhite-played.evalBeforeWhite)
+    const classification = classifyLiveMoveLoss(loss,!!played.bestMove && played.uci === played.bestMove)
+    setLiveMoveReviews((previous)=>previous.map((item,i)=>i===index?{...item,evalAfterWhite:afterWhite,lossCp:loss,classification,depth:top.depth}:item))
+  },[analysis,ready,lines,cursor,liveMoveReviews,fen,settings.engineDepth,chess])
+
   const fen = history[cursor] || START
   const chess = useMemo(() => {
     try { return new Chess(fen) } catch { return new Chess() }
@@ -205,6 +227,38 @@ export default function App() {
   const evalCp = currentMove ? currentMove.evalAfter : liveWhiteEval
   const evalText = formatEval(evalCp)
   const evalBar = Math.max(3, Math.min(97, 50 + evalCp / 30))
+  const clockStats = useMemo(() => {
+    if (!analysis) return null
+    const sideStats = (side: 'w' | 'b') => {
+      const own = analysis.moves.filter((move) => move.color === side)
+      const timed = own.filter((move) => move.elapsedSeconds !== undefined)
+      const total = timed.reduce((sum, move) => sum + (move.elapsedSeconds || 0), 0)
+      return {
+        timedCount: timed.length,
+        average: timed.length ? total / timed.length : undefined,
+        underTwoSeconds: timed.filter((move) => (move.elapsedSeconds || 0) < 2).length,
+      }
+    }
+    return { white: sideStats('w'), black: sideStats('b'), coverage: analysis.moves.filter((move) => move.elapsedSeconds !== undefined || move.clockRemainingSeconds !== undefined).length }
+  }, [analysis])
+  const liveMove = cursor > 0 ? liveMoveReviews[cursor - 1] : undefined
+  const liveMoveFeedback = useMemo(() => {
+    if (analysis || !liveMove || liveMove.fenAfter !== fen || !liveMove.classification) return null
+    return { ...liveMove, bestSan: liveMove.bestMove ? uciToSan(liveMove.fenBefore, liveMove.bestMove) : '' }
+  }, [analysis, liveMove, fen])
+  const boardMarker = useMemo(() => {
+    if (currentMove) {
+      const tone = currentMove.classification === 'blunder' || currentMove.classification === 'missed' ? 'danger' as const
+        : currentMove.classification === 'mistake' || currentMove.classification === 'inaccuracy' ? 'warning' as const : 'good' as const
+      return currentMove.uci.length >= 4 ? [{ square: currentMove.uci.slice(2, 4), label: CLASSIFICATION_LABELS[currentMove.classification].toUpperCase(), tone }] : []
+    }
+    if (liveMoveFeedback) {
+      const kind = liveMoveFeedback.classification
+      const tone = kind === 'blunder' || kind === 'missed' ? 'danger' as const : kind === 'mistake' || kind === 'inaccuracy' ? 'warning' as const : 'good' as const
+      return [{ square: liveMoveFeedback.uci.slice(2, 4), label: CLASSIFICATION_LABELS[kind].toUpperCase(), tone }]
+    }
+    return []
+  }, [currentMove, liveMoveFeedback])
   const fairPlayStats = useMemo(() => {
     if (!analysis) return null
     const summarize = (side: 'w' | 'b') => {
@@ -301,9 +355,7 @@ export default function App() {
     const recentMoves = analysis && reviewIdx >= 0
       ? analysis.moves.slice(Math.max(0, reviewIdx - 7), reviewIdx + 1).map((move) => move.san)
       : moveSans.slice(Math.max(0, cursor - 12), cursor)
-    const configuredProviders = aiProviders
-      .filter((provider) => provider.status === 'valid' && provider.apiKey.trim() && provider.model.trim())
-      .map(({ id, apiKey, model }) => ({ id, apiKey, model }))
+    const configuredProviders = providerPayload()
     try {
       const response = await fetch('/api/chess-coach', {
         method: 'POST',
@@ -339,26 +391,38 @@ export default function App() {
       setAiBusy(false)
     }
   }
-  function applyFen(nextFen: string, sanMove: string) {
-    setHistory((previous) => [...previous.slice(0, cursor + 1), nextFen])
-    setMoveSans((previous) => [...previous.slice(0, cursor), sanMove])
-    setCursor(cursor + 1)
-    setAnalysis(null)
-    setReviewIdx(-1)
+  function makeLiveMoveRecord(beforeFen: string, afterFen: string, move: {from:string;to:string;promotion?:string;color:'w'|'b';san:string}, beforeLines: EngineLine[]): LiveMoveReview {
+    const before = new Chess(beforeFen)
+    return {
+      id: uid(), fenBefore: beforeFen, fenAfter: afterFen, san: move.san,
+      uci: move.from + move.to + (move.promotion || ''), color: move.color,
+      moveNumber: Number(beforeFen.split(' ')[5] || '1'), playedAt: Date.now(),
+      evalBeforeWhite: beforeLines[0] ? engineScoreForWhite(beforeLines[0].score,before.turn()) : null,
+      bestMove: beforeLines[0]?.pv?.[0] || '', depth: beforeLines[0]?.depth,
+    }
   }
 
-  const onPieceMove = useCallback((from: Square, to: Square, promotion: 'q' | 'r' | 'b' | 'n' = 'q') => {
-    if (busy) return false
+  function applyFen(nextFen: string, sanMove: string, record?: LiveMoveReview) {
+    setHistory((previous) => [...previous.slice(0,cursor+1),nextFen])
+    setMoveSans((previous) => [...previous.slice(0,cursor),sanMove])
+    setCursor(cursor+1)
+    if(record) setLiveMoveReviews((previous) => [...previous.slice(0,cursor),record])
+    setAnalysis(null); setReviewIdx(-1); setAiReport('')
+  }
+
+  const onPieceMove = useCallback((from: Square,to: Square,promotion:'q'|'r'|'b'|'n'='q') => {
+    if(busy) return false
     try {
-      const game = new Chess(fen)
-      const move = game.move({ from, to, promotion })
-      if (!move) return false
-      applyFen(game.fen(), move.san)
+      const beforeFen=fen
+      const game=new Chess(beforeFen)
+      const move=game.move({from,to,promotion})
+      if(!move) return false
+      const afterFen=game.fen()
+      const record=makeLiveMoveRecord(beforeFen,afterFen,move,lines)
+      applyFen(afterFen,move.san,record)
       return true
-    } catch {
-      return false
-    }
-  }, [fen, busy, cursor])
+    } catch { return false }
+  },[fen,busy,cursor,lines])
 
   function playSan(value: string) {
     const input = value.trim()
@@ -374,7 +438,9 @@ export default function App() {
           })
         : game.move(input)
       if (!move) throw new Error('Illegal move')
-      applyFen(game.fen(), move.san)
+      const afterFen = game.fen()
+      const record = makeLiveMoveRecord(fen, afterFen, move, lines)
+      applyFen(afterFen, move.san, record)
       setSan('')
       setError('')
     } catch {
@@ -390,6 +456,8 @@ export default function App() {
     setCursor(0)
     setAnalysis(null)
     setReviewIdx(-1)
+    setLiveMoveReviews([])
+    setAiReport('')
     setGameId(uid())
     setPgnText('')
     setSan('')
@@ -404,6 +472,7 @@ export default function App() {
     setHistory([base, ...selectedMoves.map((move) => move.fenAfter)])
     setMoveSans(analysis.moves.map((move) => move.san))
     setCursor(index + 1)
+    setLiveMoveReviews([])
     setReviewIdx(index)
   }
 
@@ -513,6 +582,8 @@ export default function App() {
       setMoveSans(sans)
       setCursor(sans.length)
       setAnalysis(report)
+      setLiveMoveReviews([])
+      setAiReport('')
       setReviewIdx(-1)
       setGameId(record.id)
       setWhiteName(record.white)
@@ -593,82 +664,98 @@ export default function App() {
     })
   }
 
-  async function validateResendKey() {
-    setResendBusy(true)
-    setEmailStatus('')
+  function providerPayload() {
+    return aiProviders.filter((p) => p.status === 'valid' && p.apiKey.trim() && p.model.trim())
+      .map(({id,apiKey,model}) => ({id,apiKey,model}))
+  }
+
+  async function checkEmailDelivery() {
+    setEmailBusy(true); setEmailReady(false); setEmailStatus('Checking configured SMTP / email connection…')
+    setEmailProvider(''); setEmailSender('')
     try {
       const response = await fetch('/api/send-report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'validate', apiKey: resendApiKey }),
+        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({action:'check'}),
       })
       const payload = await response.json().catch(() => ({})) as {
-        valid?: boolean; domains?: Array<{id:string;name:string;status:string}>; error?: string
+        ready?:boolean;provider?:string;from?:string;message?:string;error?:string;missing?:string[];hint?:string;smtpWarning?:string
       }
-      if (!response.ok || !payload.valid) throw new Error(payload.error || 'Resend key validation failed.')
-      const domains = payload.domains || []
-      setResendDomains(domains)
-      setResendValid(true)
-      setEmailStatus(domains.length
-        ? 'Key validated. Select a sender address from one of your verified Resend domains.'
-        : 'Key validated, but no sender domains were returned. Add and verify a domain in Resend.')
-    } catch (reason) {
-      setResendValid(false)
-      setEmailStatus(reason instanceof Error ? reason.message : 'Could not validate Resend key.')
-    } finally {
-      setResendBusy(false)
-    }
+      if (!response.ok || !payload.ready) {
+        const missing = payload.missing?.length ? ' Missing: ' + payload.missing.join(', ') + '.' : ''
+        throw new Error((payload.error || 'Email connection check failed.') + missing + (payload.hint || ''))
+      }
+      setEmailReady(true); setEmailProvider(payload.provider || 'smtp'); setEmailSender(payload.from || '')
+      setEmailStatus((payload.message || 'Email connection verified. No email was sent.') + (payload.smtpWarning ? ' SMTP fallback note: ' + payload.smtpWarning : ''))
+    } catch (error) {
+      setEmailStatus(error instanceof Error ? error.message : 'Could not check email connection.')
+    } finally { setEmailBusy(false) }
+  }
+
+  async function generateAiReport() {
+    if (!analysis) return
+    const providers = providerPayload()
+    if (!providers.length) { setAiReport('Add and validate at least one AI provider in Settings to generate a written game review.'); return }
+    setAiReportBusy(true); setAiReport('')
+    try {
+      const moments = keyMoments.map(({move}) => ({
+        move: move.moveNumber + (move.color === 'w' ? '.' : '...') + move.san,
+        side: move.color, classification: move.classification, evalBefore: move.evalBefore, evalAfter: move.evalAfter,
+        bestMove: move.bestMove ? uciToSan(move.fenBefore,move.bestMove) : '', elapsedSeconds: move.elapsedSeconds ?? null,
+      }))
+      const response = await fetch('/api/chess-coach', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          question: 'Write a concise professional game report. Explain turning points, the strongest and weakest phases for each player, practical lessons, and whether recorded clock usage may have affected decisions. Separate engine evidence from inference. Do not give a cheating verdict.',
+          fen: analysis.moves[analysis.moves.length-1]?.fenAfter || START,
+          selectedMove: '', color: 'w', evaluation: analysis.moves[analysis.moves.length-1]?.evalAfter ?? 0,
+          engineLine: [], recentMoves: analysis.moves.slice(-12).map(m=>m.san), providers,
+          gameContext: {
+            white: analysis.white, black: analysis.black, result: analysis.result, date: analysis.date,
+            totalMoves: analysis.moves.length, accuracyWhite: analysis.accuracy.white, accuracyBlack: analysis.accuracy.black,
+            averageCplWhite: analysis.averageCentipawnLoss.white, averageCplBlack: analysis.averageCentipawnLoss.black,
+            timeControl: analysis.timeControl || '', clockCoverage: clockStats?.coverage || 0,
+            averageMoveSecondsWhite: clockStats?.white.average || 0, averageMoveSecondsBlack: clockStats?.black.average || 0,
+            classifications: {white:analysis.stats.white,black:analysis.stats.black}, keyMoments: moments,
+          },
+        }),
+      })
+      const payload = await response.json().catch(()=>({})) as {text?:string;error?:string;providerUsed?:string;modelUsed?:string}
+      if (!response.ok || !payload.text) throw new Error(payload.error || 'AI report generation failed.')
+      setAiReport(payload.text)
+      setAiMeta('Game report written by ' + (payload.providerUsed || 'AI provider') + (payload.modelUsed ? ' / ' + payload.modelUsed : ''))
+      showToast('AI game review generated')
+    } catch(error) {
+      setAiReport('AI game report could not be generated: ' + (error instanceof Error ? error.message : 'provider request failed'))
+    } finally { setAiReportBusy(false) }
   }
 
   async function sendAnalysisEmail() {
     if (!analysis) return
-    const senderDomain = resendFrom.split('@')[1]?.toLowerCase()
-    const senderVerified = !!senderDomain && resendDomains.some((domain) => domain.status.toLowerCase() === 'verified' && domain.name.toLowerCase() === senderDomain)
-    if (!resendValid || !resendApiKey || !resendFrom || !resendTo || !senderVerified) {
-      setEmailStatus('Validate the Resend key and use a sender address on one of the verified domains listed above.')
-      return
-    }
-    setResendBusy(true)
-    setEmailStatus('Preparing the branded PDF and sending securely…')
+    if (!emailReady || !emailTo.trim()) { setEmailStatus('Check the server email connection and enter a recipient email first.'); return }
+    setEmailBusy(true); setEmailStatus('Preparing the branded PDF and sending through the configured mail service…')
     try {
-      const pdfBlob = buildAnalysisPdf(analysis)
-      const bytes = new Uint8Array(await pdfBlob.arrayBuffer())
+      const bytes = new Uint8Array(await buildAnalysisPdf(analysis, aiReport).arrayBuffer())
       let binary = ''
-      const chunkSize = 0x8000
-      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
-      }
-      const pdfBase64 = btoa(binary)
+      const size = 0x8000
+      for(let offset=0;offset<bytes.length;offset+=size) binary += String.fromCharCode(...bytes.subarray(offset,offset+size))
       const response = await fetch('/api/send-report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'send',
-          apiKey: resendApiKey,
-          fromEmail: resendFrom,
-          to: resendTo,
-          white: analysis.white,
-          black: analysis.black,
-          result: analysis.result,
-          date: analysis.date,
-          pdfBase64,
-          summary: {
-            accuracyWhite: analysis.accuracy.white,
-            accuracyBlack: analysis.accuracy.black,
-            blunders: analysis.stats.white.blunder + analysis.stats.black.blunder,
-            mistakes: analysis.stats.white.mistake + analysis.stats.black.mistake,
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          action:'send',to:emailTo.trim(),white:analysis.white,black:analysis.black,result:analysis.result,date:analysis.date,
+          pdfBase64:btoa(binary),
+          summary:{
+            accuracyWhite:analysis.accuracy.white,accuracyBlack:analysis.accuracy.black,
+            blunders:analysis.stats.white.blunder+analysis.stats.black.blunder,
+            mistakes:analysis.stats.white.mistake+analysis.stats.black.mistake,
           },
         }),
       })
-      const payload = await response.json().catch(() => ({})) as { sent?: boolean; id?: string; error?: string }
-      if (!response.ok || !payload.sent) throw new Error(payload.error || 'Email was not sent.')
-      setEmailStatus('Report email sent successfully. Reference: ' + (payload.id || 'accepted by Resend'))
+      const payload=await response.json().catch(()=>({})) as {sent?:boolean;id?:string;provider?:string;error?:string}
+      if(!response.ok || !payload.sent) throw new Error(payload.error || 'Email was not sent.')
+      setEmailStatus('Report sent using '+(payload.provider || emailProvider)+'. Reference: '+(payload.id || 'accepted'))
       showToast('CGA PDF report email sent')
-    } catch (reason) {
-      setEmailStatus(reason instanceof Error ? reason.message : 'Email sending failed.')
-    } finally {
-      setResendBusy(false)
-    }
+    } catch(error) {
+      setEmailStatus(error instanceof Error ? error.message : 'Email sending failed.')
+    } finally { setEmailBusy(false) }
   }
 
   async function importFile(file?: File) {
@@ -732,6 +819,8 @@ export default function App() {
         setCursor(0)
         setAnalysis(null)
         setReviewIdx(-1)
+        setLiveMoveReviews([])
+        setAiReport('')
         setGameId(uid())
         setProgress({ current: 1, total: 1 })
         showToast('FEN position loaded — Stockfish is analysing this position')
@@ -762,6 +851,8 @@ export default function App() {
       setMoveSans(result.moves.map((move) => move.san))
       setCursor(result.moves.length)
       setAnalysis(result)
+      setLiveMoveReviews([])
+      setAiReport('')
       setReviewIdx(result.moves.length - 1)
       setGameId(result.id)
 
@@ -1012,6 +1103,7 @@ export default function App() {
               </div>
               <BoardWithArrows
                 fen={fen}
+                squareMarkers={boardMarker}
                 size={boardSize}
                 orientation={orientation}
                 arrows={arrows}
@@ -1022,6 +1114,15 @@ export default function App() {
                 pieceSet={settings.pieceSet}
               />
               <div className="cga-evaluation-label">{evalText}</div>
+              {(currentMove || liveMoveFeedback) && (
+                <div className={'cga-live-feedback is-' + ((currentMove?.classification || liveMoveFeedback!.classification) === 'blunder' || (currentMove?.classification || liveMoveFeedback!.classification) === 'missed' ? 'danger' : (currentMove?.classification || liveMoveFeedback!.classification) === 'mistake' || (currentMove?.classification || liveMoveFeedback!.classification) === 'inaccuracy' ? 'warning' : 'good')}>
+                  <div className="cga-live-feedback-head"><strong>{currentMove ? 'MOVE REVIEW' : 'LIVE MOVE REVIEW'}</strong><ClassificationBadge classification={currentMove?.classification || liveMoveFeedback!.classification!} /></div>
+                  <span>{currentMove ? currentMove.moveNumber + (currentMove.color === 'w' ? '.' : '...') + currentMove.san : liveMoveFeedback!.moveNumber + (liveMoveFeedback!.color === 'w' ? '.' : '...') + liveMoveFeedback!.san}</span>
+                  <small>Best move: {currentMove ? (currentMove.bestMove ? uciToSan(currentMove.fenBefore,currentMove.bestMove) : 'not recorded') : (liveMoveFeedback!.bestMove ? uciToSan(liveMoveFeedback!.fenBefore,liveMoveFeedback!.bestMove) : 'not recorded')}</small>
+                  <small>Evaluation loss: {currentMove ? Math.max(0,currentMove.color === 'w' ? currentMove.evalBefore-currentMove.evalAfter : currentMove.evalAfter-currentMove.evalBefore) : Math.round(liveMoveFeedback!.lossCp || 0)} cp · depth {currentMove?.depth || liveMoveFeedback?.depth || 0}</small>
+                  {liveMoveFeedback && <small>Played at {new Date(liveMoveFeedback.playedAt).toLocaleTimeString()} · local board timestamp</small>}
+                </div>
+              )}
             </div>
 
             <div className="cga-current-player-row">
@@ -1076,6 +1177,8 @@ export default function App() {
                       ' inaccuracy/ies. The key moments below are ranked by evaluation swing.'}
                 </p>
                 <small>Engine: Stockfish 19 {analysis.engineBuild === 'full' ? 'Full' : 'Lite'} · Move labels and accuracy are CGA estimates, not official Chess.com ratings.</small>
+                <div className="cga-ai-report-actions"><button className="cga-button" type="button" onClick={() => void generateAiReport()} disabled={aiReportBusy}>{aiReportBusy ? 'Writing AI review…' : aiReport ? 'Regenerate AI game review' : 'Generate AI game review'}</button><small>Uses your configured AI fallback order.</small></div>
+                {aiReport && <div className="cga-ai-report-text"><strong>AI GAME REVIEW</strong><p>{aiReport}</p>{aiMeta && <small>{aiMeta}</small>}</div>}
               </div>
 
               <div className="cga-accuracy-grid">
@@ -1104,6 +1207,16 @@ export default function App() {
                 ))}
               </div>
 
+              {clockStats && clockStats.coverage > 0 && (
+                <div className="cga-clock-review-card">
+                  <div className="cga-report-section-label">CLOCK & TIMESTAMP REVIEW</div>
+                  <div className="cga-fairplay-grid">
+                    <div><span>WHITE AVG / MOVE</span><strong>{clockStats.white.average === undefined ? '—' : formatClockSeconds(clockStats.white.average)}</strong><small>{clockStats.white.timedCount} timed plies · {clockStats.white.underTwoSeconds} under 2s</small></div>
+                    <div><span>BLACK AVG / MOVE</span><strong>{clockStats.black.average === undefined ? '—' : formatClockSeconds(clockStats.black.average)}</strong><small>{clockStats.black.timedCount} timed plies · {clockStats.black.underTwoSeconds} under 2s</small></div>
+                  </div>
+                  <p>Clock annotations found on {clockStats.coverage} of {analysis.moves.length} plies{analysis.timeControl ? ' · Time control ' + analysis.timeControl : ''}. Missing clock data is not inferred.</p>
+                </div>
+              )}
               <div className="cga-fairplay-card">
                 <div className="cga-report-section-label">FAIR-PLAY CONTEXT · ENGINE ALIGNMENT</div>
                 <div className="cga-fairplay-grid">
@@ -1141,32 +1254,23 @@ export default function App() {
               <div className="cga-report-actions">
                 <button className="cga-button" type="button" onClick={() => downloadPgn(analysis, true)}>Download annotated PGN</button>
                 <button className="cga-button" type="button" onClick={() => downloadJson(analysis)}>Download JSON report</button>
-                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis)}>Download premium PDF</button>
+                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis, aiReport)}>Download premium PDF</button>
               </div>
 
               <div className="cga-email-card">
-                <div className="cga-report-section-label">EMAIL REPORT · PDF ATTACHMENT</div>
-                <p>Send the same branded PDF report through Resend. The sender must be an address on a verified domain in your Resend account.</p>
-                <label className="cga-field-label">Resend API key (kept in memory only)
-                  <input className="cga-field" type="password" autoComplete="off" value={resendApiKey} onChange={(event) => { setResendApiKey(event.target.value); setResendValid(false); setResendDomains([]) }} placeholder="re_…" />
-                </label>
+                <div className="cga-report-section-label">EMAIL REPORT · SERVER-WIDE SMTP</div>
+                <p>CGA uses the server-side email account configured in Vercel. Everyone using the app sends from the same CGA sender; SMTP credentials are never entered into or exposed by the browser.</p>
                 <div className="cga-email-actions">
-                  <button className="cga-button" type="button" onClick={() => void validateResendKey()} disabled={resendBusy || !resendApiKey.trim()}>
-                    {resendBusy ? 'Checking…' : 'Verify Resend key'}
-                  </button>
-                  <span className={resendValid ? 'is-valid' : ''}>{resendValid ? 'Key validated' : 'Not verified'}</span>
+                  <button className="cga-button" type="button" onClick={() => void checkEmailDelivery()} disabled={emailBusy}>{emailBusy ? 'Checking…' : 'Check SMTP / email connection'}</button>
+                  <span className={emailReady ? 'is-valid' : ''}>{emailReady ? emailProvider.toUpperCase() + ' READY' : 'Not checked'}</span>
                 </div>
-                <label className="cga-field-label">Verified sender email
-                  <input className="cga-field" type="email" value={resendFrom} onChange={(event) => setResendFrom(event.target.value)} placeholder="reports@your-verified-domain.com" />
-                </label>
-                {resendDomains.length > 0 && <small className="cga-field-help">Verified domains available: {resendDomains.filter((domain) => /verified/i.test(domain.status)).map((domain) => domain.name).join(', ') || 'No verified domain returned yet.'}</small>}
+                {emailSender && <small className="cga-field-help">Server sender: {emailSender}</small>}
                 <label className="cga-field-label">Recipient email
-                  <input className="cga-field" type="email" value={resendTo} onChange={(event) => setResendTo(event.target.value)} placeholder="recipient@example.com" />
+                  <input className="cga-field" type="email" value={emailTo} onChange={(event) => setEmailTo(event.target.value)} placeholder="recipient@example.com" autoComplete="email" />
                 </label>
-                <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => void sendAnalysisEmail()} disabled={resendBusy || !resendValid || !resendDomains.some((domain) => domain.status.toLowerCase() === 'verified' && resendFrom.toLowerCase().endsWith('@' + domain.name.toLowerCase()))}>
-                  {resendBusy ? 'Sending report…' : 'Send PDF report by email'}
-                </button>
+                <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => void sendAnalysisEmail()} disabled={emailBusy || !emailReady || !emailTo.trim()}>{emailBusy ? 'Sending report…' : 'Send premium PDF report'}</button>
                 {emailStatus && <div className="cga-email-status" role="status">{emailStatus}</div>}
+                <small className="cga-field-help">The check authenticates with SMTP but does not send an email. Add your new sender and App Password to the CGA Vercel environment, then redeploy.</small>
               </div>
 
               <div className="cga-report-copyright">CGA Chess Studio / CGA Analyser by Arnesh · Copyright © 2026 Arnesh. All rights reserved.</div>
@@ -1274,6 +1378,7 @@ export default function App() {
                       <span className="cga-move-number">{move.moveNumber}{move.color === 'w' ? '.' : '…'}</span>
                       <strong>{move.san}</strong>
                       <ClassificationBadge classification={move.classification} />
+                      {(move.elapsedSeconds !== undefined || move.clockRemainingSeconds !== undefined || move.timestamp) && <small className="cga-move-clock">{move.elapsedSeconds !== undefined ? 'spent ' + formatClockSeconds(move.elapsedSeconds) : ''}{move.clockRemainingSeconds !== undefined ? ' · left ' + formatClockSeconds(move.clockRemainingSeconds) : ''}{move.timestamp ? ' · ' + move.timestamp : ''}</small>}
                     </button>
                   ))}
                 </div>
@@ -1282,8 +1387,20 @@ export default function App() {
                   <button className="cga-button cga-button-quiet" type="button" onClick={() => goToMove(Math.min(analysis.moves.length - 1, reviewIdx + 1))} disabled={reviewIdx >= analysis.moves.length - 1}>Next →</button>
                 </div>
               </>
+            ) : moveSans.length > 0 ? (
+              <div className="cga-move-list">
+                <button type="button" className={'cga-move-row cga-move-start ' + (cursor === 0 ? 'is-selected' : '')} onClick={goToStart}><span>START POSITION</span><small>Live board session</small></button>
+                {moveSans.map((move,index) => {
+                  const review=liveMoveReviews[index]
+                  return <button key={index} type="button" className={'cga-move-row ' + (cursor === index+1 ? 'is-selected' : '')} onClick={() => setCursor(index+1)}>
+                    <span className="cga-move-number">{Math.floor(index/2)+1}{index%2===0?'.':'…'}</span><strong>{move}</strong>
+                    {review?.classification ? <ClassificationBadge classification={review.classification}/> : <small>{review ? 'ENGINE REVIEW PENDING' : 'UNREVIEWED'}</small>}
+                  </button>
+                })}
+                <div className="cga-move-nav"><small>Play moves on the board; CGA rates them after Stockfish evaluates the resulting position.</small></div>
+              </div>
             ) : (
-              <div className="cga-empty-state cga-moves-empty">Import a PGN to see move-by-move classifications, or play through a position on the board.</div>
+              <div className="cga-empty-state cga-moves-empty">Make moves on the board for live Stockfish analysis, or import a PGN for a complete review.</div>
             )}
           </section>
 
@@ -1382,7 +1499,7 @@ export default function App() {
             </label>
             <div className="cga-ai-provider-settings">
               <div className="cga-report-section-label">AI PROVIDERS · FALLBACK ORDER</div>
-              <p>Enter keys for one or more providers, test them to load supported chat models, then choose a model. CGA tries validated providers from top to bottom when an AI request fails.</p>
+              <p>Enter keys for one or more providers. CGA validates the key and loads supported models automatically when you leave the field. The same fallback order powers the Coach and AI-written game reports.</p>
               {aiProviders.map((provider, index) => (
                 <div className="cga-provider-row" key={provider.id}>
                   <div className="cga-provider-heading">
@@ -1395,7 +1512,8 @@ export default function App() {
                     autoComplete="off"
                     value={provider.apiKey}
                     onChange={(event) => updateAiProvider(provider.id, { apiKey: event.target.value, status: 'idle', message: '', models: [] })}
-                    placeholder={provider.id === 'gemini' ? 'Gemini API key' : provider.label + ' API key'}
+                    onBlur={() => { if (provider.apiKey.trim().length >= 12 && provider.status !== 'valid') void testAiProvider(provider.id) }}
+                    placeholder={provider.id === 'gemini' ? 'Gemini API key · auto-validates on blur' : provider.label + ' API key · auto-validates on blur'}
                     aria-label={provider.label + ' API key'}
                   />
                   {provider.models.length ? (

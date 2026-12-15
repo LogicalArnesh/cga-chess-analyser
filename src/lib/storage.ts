@@ -3,6 +3,7 @@ import type { EngineBuild, GameAnalysis, SavedGame } from '../types/chess'
 const GAMES_KEY = 'cga_saved_games'
 const ANALYSES_KEY = 'cga_analyses'
 const SETTINGS_KEY = 'cga_settings'
+const SETTINGS_VERSION_KEY = 'cga_settings_version'
 
 export type BoardTheme = 'green' | 'brown' | 'blue' | 'purple'
 export type PieceSet = 'classic' | 'bold' | 'minimal'
@@ -64,8 +65,8 @@ export interface AppSettings {
 }
 
 export const defaultSettings: AppSettings = {
-  engineBuild: 'lite',
-  engineDepth: 12,
+  engineBuild: 'full',
+  engineDepth: 14,
   multipv: 2,
   autoAnalyse: true,
   boardTheme: 'blue',
@@ -78,7 +79,12 @@ export const defaultSettings: AppSettings = {
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY)
-    return raw ? { ...defaultSettings, ...JSON.parse(raw) } : defaultSettings
+    const stored = raw ? JSON.parse(raw) as Partial<AppSettings> : {}
+    const version = Number(localStorage.getItem(SETTINGS_VERSION_KEY) || '0')
+    const migrated = version < 2 && stored.engineBuild === 'lite' ? { ...stored, engineBuild: 'full' as const } : stored
+    const next = { ...defaultSettings, ...migrated }
+    localStorage.setItem(SETTINGS_VERSION_KEY, '2')
+    return next
   } catch {
     return defaultSettings
   }
@@ -86,4 +92,5 @@ export function loadSettings(): AppSettings {
 
 export function saveSettings(settings: AppSettings) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
+  localStorage.setItem(SETTINGS_VERSION_KEY, '2')
 }

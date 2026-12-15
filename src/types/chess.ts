@@ -30,6 +30,9 @@ export interface AnalyzedMove {
   isCapture?: boolean
   isCastle?: boolean
   isPromotion?: boolean
+  clockRemainingSeconds?: number
+  elapsedSeconds?: number
+  timestamp?: string
 }
 
 export interface GameAnalysis {
@@ -41,6 +44,7 @@ export interface GameAnalysis {
   date: string
   pgn: string
   engineBuild?: EngineBuild
+  timeControl?: string
   moves: AnalyzedMove[]
   accuracy: { white: number; black: number }
   stats: { white: MoveStats; black: MoveStats }

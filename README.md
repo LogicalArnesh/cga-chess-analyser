@@ -63,19 +63,50 @@ The Stockfish engine is a separate third-party component under **GPL-3.0**. Its 
 - A redesigned multi-page PDF report: game overview, side-by-side accuracy and average CPL, move-quality counts, key moments, fair-play context and a complete move-by-move table.
 - A complete move table inside the app. Select any move to navigate the board to that position.
 - AI provider configuration for Gemini, OpenAI, OrcaRouter, OpenRouter and Groq. Each key can be validated against the provider model endpoint, its model list loaded, and its priority moved up/down. Failed requests cascade to the next validated provider.
-- Provider keys are kept in application memory only and are not persisted in localStorage. Reloading the page clears them. Provider APIs may charge for usage.
-- Email delivery through Resend: validate the Resend key, use a sender address on a verified domain, enter a recipient and send the branded PDF as an attachment.
+- Provider keys are kept in application memory only and are not persisted in localStorage. Reloading the page clears them. Keys auto-validate and discover models on leaving the input field; the same fallback list powers the Coach and AI-written full-game report.
+- Email delivery through server-wide SMTP using either Nexora or NEXUS AI environment-variable names, with an optional server-side Resend fallback. Reports are sent from the configured CGA sender with the branded PDF attached.
 - Fair-play context compares the recorded game moves with the Stockfish top line. It is a review signal only: a single PGN cannot establish cheating or intent. Clock times, multiple games and platform-side evidence are not available to a standalone PGN analysis.
 - Reports and app chrome include CGA Chess Studio / CGA Analyser by Arnesh copyright attribution.
 
 ### AI provider and email setup
 
-Open **Settings → AI providers**. Add any providers you want to use, press **Test & load models**, choose a model returned by the provider, and arrange the fallback order. Only successful, validated entries are sent to the coach endpoint. Keys are never stored in browser storage.
+Open **Settings → AI providers**. Add any providers you want to use; CGA validates each key and loads chat models when you leave the key field. Choose a model and arrange fallback priority. The same validated providers power the AI Chess Coach and the optional written game report. Keys are never written to browser storage.
 
-For email, open the report's **Email report** panel. Use a Resend API key and an address belonging to a verified Resend domain. Verify the key, enter the recipient and send. The API key remains only in memory in the browser. Email delivery requires a configured, verified sender domain.
+For email, add the new sender address and App Password to the CGA Vercel project as server-side environment variables, then redeploy. Open **Email report**, run **Check SMTP / email connection**, enter the recipient and send. The app never asks visitors to enter an SMTP password; the same server sender is used for all users.
 
 AI provider and email API requests are external and may incur provider charges. CGA does not bundle or provide these third-party API accounts.
 
 ### Fair-play interpretation
 
 CGA reports top-engine-move alignment as a transparent statistic per player, including the number of moves in the sample. It deliberately does not output a cheating probability or label a player as a cheater. Engine match rate and accuracy alone are not proof of misconduct.
+
+
+## Clock-aware and live move review
+
+CGA reads the mainline PGN clock annotations \`[%clk]\` (remaining clock), \`[%emt]\` (elapsed move time), and an optional \`[%timestamp]\`. Where a PGN includes a TimeControl header, CGA estimates elapsed move time from consecutive clock values and the time increment. Side-variation annotations are ignored so the clock data remains aligned to the played mainline. Absolute timestamps are shown only when present in the source PGN; CGA does not invent them.
+
+When moves are made directly on the board, CGA captures the current Stockfish evaluation/top line, then waits for Stockfish to evaluate the resulting position before assigning a live move-quality label. The move explorer keeps the played SAN and review status; the destination square can show its label. The live labels reuse CGA's heuristics and are not official Chess.com labels. Book/Brilliant/Great labels are not inferred without the underlying evidence needed for those categories.
+
+**Full Stockfish 19 is now the default** for new installs. Existing installs still using the old default Lite setting migrate to Full once; a later explicit selection of Lite is preserved. First Full startup downloads the larger neural-network build and may take longer.
+
+## Server-wide report email
+
+CGA uses Nodemailer SMTP, matching the variable names of Nexora and NEXUS AI. Configure these on the CGA project in Vercel → Settings → Environment Variables (Production; Preview too if needed), then redeploy.
+
+Nexora naming:
+- \`NEXORA_SMTP_HOST\`
+- \`NEXORA_SMTP_PORT\` (465 or 587)
+- \`NEXORA_SMTP_USER\`
+- \`NEXORA_SMTP_PASSWORD\`
+- \`NEXORA_SMTP_SECURE\` (\`true\` for 465; \`false\` for 587)
+- \`NEXORA_EMAIL_FROM\`
+
+NEXUS AI naming:
+- \`SMTP_HOST\`
+- \`SMTP_PORT\`
+- \`SMTP_SECURE\`
+- \`SMTP_USER\`
+- \`SMTP_APP_PASSWORD\`
+- \`EMAIL_FROM\`
+
+For Gmail, use an App Password rather than the regular account password. The SMTP check runs Nodemailer's \`transporter.verify()\` and sends no email. Optional \`RESEND_API_KEY\` and a server-configured sender can be used as a fallback. Do not enter SMTP secrets in the browser, commit them to GitHub, or send them in chat. CGA's email API has a basic per-instance rate limit; add authentication or abuse protection before exposing reports to a large anonymous audience.

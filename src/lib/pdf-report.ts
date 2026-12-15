@@ -2,6 +2,7 @@ import { Chess, type Square } from 'chess.js'
 import type { GameAnalysis, MoveClassification } from '../types/chess'
 import { CLASSIFICATION_LABELS } from '../types/chess'
 import { downloadBlob } from './download'
+import { formatClockSeconds } from './chess-clock'
 
 type RGB = [number, number, number]
 const NAVY: RGB = [7, 37, 67]
@@ -111,12 +112,13 @@ function card(commands: string[], x: number, y: number, w: number, label: string
   text(commands, value, x + 12, y + 28, 24, 'F2', NAVY)
   text(commands, foot, x + 12, y + 12, 7.5, 'F1', MUTED)
 }
-function overviewPage(analysis: GameAnalysis, page: number, total: number) {
+function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNarrative = '') {
   const commands: string[] = []
   header(commands, 'GAME OVERVIEW', page, total)
   rect(commands, 38, 616, 536, 76, PALE, [211, 231, 241])
   text(commands, analysis.white + '  vs  ' + analysis.black, 54, 660, 17, 'F2', NAVY)
   text(commands, 'RESULT  ' + analysis.result + '     DATE  ' + analysis.date + '     PLY  ' + analysis.moves.length, 54, 638, 8.5, 'F1', MUTED)
+  if (analysis.timeControl) text(commands, 'TIME CONTROL  ' + analysis.timeControl, 54, 622, 7.2, 'F1', MUTED)
   card(commands, 38, 520, 258, 'White accuracy', analysis.accuracy.white + '%', 'Average centipawn loss: ' + analysis.averageCentipawnLoss.white)
   card(commands, 314, 520, 260, 'Black accuracy', analysis.accuracy.black + '%', 'Average centipawn loss: ' + analysis.averageCentipawnLoss.black)
   text(commands, 'MOVE QUALITY SUMMARY', 38, 493, 8, 'F2', BLUE)
@@ -141,19 +143,36 @@ function overviewPage(analysis: GameAnalysis, page: number, total: number) {
   const black = sideEngineMatch(analysis, 'b')
   text(commands, 'White: ' + white.matches + ' of ' + white.checked + ' evaluated moves matched the recorded top engine move (' + white.rate + '%).', 38, fairY - 18, 8.2, 'F1', INK)
   text(commands, 'Black: ' + black.matches + ' of ' + black.checked + ' evaluated moves matched the recorded top engine move (' + black.rate + '%).', 38, fairY - 32, 8.2, 'F1', INK)
-  rect(commands, 38, 88, 536, 54, [239, 247, 251], [205, 226, 238])
-  wrap('This is an engine-alignment review signal only. A single PGN cannot establish cheating or intent; timing, multiple games and platform-side evidence would be needed for a meaningful fair-play investigation.', 108)
-    .slice(0, 3).forEach((row, i) => text(commands, row, 50, 124 - i * 13, 7.2, 'F1', MUTED))
+  const timedWhite = analysis.moves.filter((move) => move.color === 'w' && move.elapsedSeconds !== undefined)
+  const timedBlack = analysis.moves.filter((move) => move.color === 'b' && move.elapsedSeconds !== undefined)
+  const averageTime = (moves: typeof analysis.moves) => moves.length ? moves.reduce((sum, move) => sum + (move.elapsedSeconds || 0), 0) / moves.length : undefined
+  const avgWhite = averageTime(timedWhite)
+  const avgBlack = averageTime(timedBlack)
+  let narrativeY = fairY - 48
+  if (timedWhite.length || timedBlack.length) {
+    text(commands, 'CLOCK & TIMESTAMP REVIEW', 38, narrativeY, 8, 'F2', BLUE)
+    text(commands, 'White avg: ' + (avgWhite === undefined ? '—' : formatClockSeconds(avgWhite)) + ' · ' + timedWhite.length + ' timed moves', 38, narrativeY - 15, 7.4, 'F1', INK)
+    text(commands, 'Black avg: ' + (avgBlack === undefined ? '—' : formatClockSeconds(avgBlack)) + ' · ' + timedBlack.length + ' timed moves · Time control: ' + (analysis.timeControl || 'not supplied'), 38, narrativeY - 28, 7.1, 'F1', INK)
+    narrativeY -= 48
+  }
+  if (aiNarrative.trim()) {
+    text(commands, 'AI GAME REVIEW', 38, narrativeY, 8, 'F2', BLUE)
+    wrap(aiNarrative.replace(/\s+/g, ' '), 105).slice(0, 3).forEach((row, i) => text(commands, row, 38, narrativeY - 14 - i * 11, 7.1, 'F1', INK))
+  }
+  rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
+  wrap('Engine alignment and clock speed are review context only. A single PGN cannot establish cheating or intent.', 112)
+    .slice(0, 2).forEach((row, i) => text(commands, row, 50, 68 - i * 11, 6.7, 'F1', MUTED))
   return commands.join('\n')
 }
 function movePages(analysis: GameAnalysis, start: number, page: number, total: number) {
   const commands: string[] = []
   header(commands, 'MOVE-BY-MOVE REVIEW', page, total)
-  text(commands, 'NO. / SIDE', 42, 690, 7, 'F2', MUTED)
-  text(commands, 'MOVE', 126, 690, 7, 'F2', MUTED)
-  text(commands, 'CLASSIFICATION', 192, 690, 7, 'F2', MUTED)
-  text(commands, 'EVAL BEFORE  >  AFTER', 326, 690, 7, 'F2', MUTED)
-  text(commands, 'ENGINE TOP MOVE', 470, 690, 7, 'F2', MUTED)
+  text(commands, 'NO.', 42, 690, 6.7, 'F2', MUTED)
+  text(commands, 'PLAYED', 88, 690, 6.7, 'F2', MUTED)
+  text(commands, 'CLASSIFICATION', 146, 690, 6.7, 'F2', MUTED)
+  text(commands, 'EVAL BEFORE > AFTER', 250, 690, 6.7, 'F2', MUTED)
+  text(commands, 'ENGINE TOP', 366, 690, 6.7, 'F2', MUTED)
+  text(commands, 'SPENT / LEFT', 468, 690, 6.7, 'F2', MUTED)
   line(commands, 38, 682, 574, 682, [189, 220, 237], 0.8)
   const selected = analysis.moves.slice(start, start + 32)
   selected.forEach((move, index) => {
@@ -161,24 +180,27 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
     const critical = move.classification === 'blunder' || move.classification === 'mistake' || move.classification === 'inaccuracy' || move.classification === 'missed'
     if (critical) rect(commands, 38, y - 5, 536, 16, move.classification === 'blunder' || move.classification === 'missed' ? [255, 240, 240] : [255, 248, 232])
     else if (index % 2 === 0) rect(commands, 38, y - 5, 536, 16, PALE)
-    const side = move.color === 'w' ? 'White' : 'Black'
     const prefix = move.color === 'w' ? move.moveNumber + '.' : move.moveNumber + '...'
-    text(commands, prefix + ' ' + side, 42, y, 7.3, 'F1', MUTED)
-    text(commands, move.san, 126, y, 8.2, 'F2', NAVY)
-    text(commands, CLASSIFICATION_LABELS[move.classification], 192, y, 7.1, 'F2',
+    text(commands, prefix, 42, y, 7.1, 'F1', MUTED)
+    text(commands, move.san, 88, y, 8, 'F2', NAVY)
+    text(commands, CLASSIFICATION_LABELS[move.classification], 146, y, 6.6, 'F2',
       move.classification === 'blunder' || move.classification === 'missed' ? RED :
       move.classification === 'mistake' || move.classification === 'inaccuracy' ? AMBER : GREEN)
-    text(commands, score(move.evalBefore) + ' > ' + score(move.evalAfter), 326, y, 7.3, 'F1', INK)
+    text(commands, score(move.evalBefore) + ' > ' + score(move.evalAfter), 250, y, 6.9, 'F1', INK)
     const best = move.bestMove ? bestSan(move.fenBefore, move.bestMove) : '-'
-    text(commands, best, 470, y, 7.1, 'F1', BLUE)
+    text(commands, best, 366, y, 6.9, 'F1', BLUE)
+    const spent = move.elapsedSeconds === undefined ? '-' : formatClockSeconds(move.elapsedSeconds)
+    const left = move.clockRemainingSeconds === undefined ? '-' : formatClockSeconds(move.clockRemainingSeconds)
+    const stamp = move.timestamp ? (move.timestamp.includes('T') ? (move.timestamp.split('T')[1] || '').slice(0,8) : move.timestamp.slice(0,8)) : ''
+    text(commands, spent + ' / ' + left + (stamp ? ' · ' + stamp : ''), 468, y, 5.9, 'F1', MUTED)
   })
   const noteY = 72
   text(commands, 'Move labels are CGA engine-based heuristics; they are not official Chess.com classifications.', 38, noteY, 7, 'F1', MUTED)
   return commands.join('\n')
 }
-function buildPdf(analysis: GameAnalysis): Blob {
+function buildPdf(analysis: GameAnalysis, aiNarrative = ''): Blob {
   const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 32))
-  const pageStreams = [overviewPage(analysis, 1, movePageCount + 1)]
+  const pageStreams = [overviewPage(analysis, 1, movePageCount + 1, aiNarrative)]
   for (let index = 0; index < movePageCount; index++) {
     pageStreams.push(movePages(analysis, index * 32, index + 2, movePageCount + 1))
   }
@@ -223,11 +245,11 @@ function buildPdf(analysis: GameAnalysis): Blob {
   pdf += 'trailer<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF'
   return new Blob([pdf], { type: 'application/pdf' })
 }
-export function buildAnalysisPdf(analysis: GameAnalysis): Blob {
-  return buildPdf(analysis)
+export function buildAnalysisPdf(analysis: GameAnalysis, aiNarrative = ''): Blob {
+  return buildPdf(analysis, aiNarrative)
 }
-export function downloadPdf(analysis: GameAnalysis) {
+export function downloadPdf(analysis: GameAnalysis, aiNarrative = '') {
   const safeWhite = analysis.white.replace(/[^a-z0-9_-]+/gi, '_')
   const safeBlack = analysis.black.replace(/[^a-z0-9_-]+/gi, '_')
-  downloadBlob(buildAnalysisPdf(analysis), 'CGA_' + safeWhite + '_vs_' + safeBlack + '.pdf', 'application/pdf')
+  downloadBlob(buildAnalysisPdf(analysis, aiNarrative), 'CGA_' + safeWhite + '_vs_' + safeBlack + '.pdf', 'application/pdf')
 }

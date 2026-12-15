@@ -2,6 +2,7 @@ import { Chess, type Square } from 'chess.js'
 import type { AnalyzedMove, GameAnalysis, MoveClassification, MoveStats, EngineLine } from '../types/chess'
 import { getEngine } from './engine'
 import { uid as uuidv4 } from './id'
+import { cleanPgnForMainline } from './chess-import'
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
@@ -87,13 +88,24 @@ export async function analyseGame(
   // A bounded search budget prevents full-depth searches from multiplying across long games.
   const moveTime = options.movetimeMs ?? Math.max(120, Math.min(300, depth * 15))
 
+  const cleanPgn = cleanPgnForMainline(pgn)
   const chess = new Chess()
-  chess.loadPgn(pgn)
+  chess.loadPgn(cleanPgn, { strict: false })
   const headers = chess.header()
+  const variant = (headers.Variant || '').trim().toLowerCase()
+  if (variant && !['standard', 'chess', 'normal'].includes(variant)) {
+    throw new Error('This PGN is tagged as ' + headers.Variant + '. CGA currently analyses standard chess games only.')
+  }
   const history = chess.history({ verbose: true })
-  if (!history.length) throw new Error('No moves found in PGN')
+  if (!history.length) throw new Error('No moves found in PGN. A FEN position can be loaded on its own for live engine analysis.')
 
-  const startFen = headers.FEN || START_FEN
+  // The move history is authoritative for custom Chess.com SetUp/FEN games.
+  const startFen = history[0]?.before || headers.FEN || START_FEN
+  try {
+    new Chess(startFen)
+  } catch {
+    throw new Error('The PGN contains an invalid starting FEN position.')
+  }
   const engine = getEngine()
   await engine.init()
   // Two lines are enough to compare candidate moves without slowing every position with 3–4 lines.

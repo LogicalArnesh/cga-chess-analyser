@@ -446,9 +446,9 @@ body { background: #061525; }
   border-radius:50%; pointer-events:none; box-shadow:0 2px 7px rgba(0,0,0,.45);
   background:rgba(5,18,29,.92);
 }
-.cga-square-marker.is-danger { background: #bd3542; }
-.cga-square-marker.is-warning { background: #b87518; }
-.cga-square-marker.is-good { background: #16826f; }
+.cga-square-marker.is-danger { background:rgba(71,18,27,.96); border-color:rgba(239,68,68,.8); }
+.cga-square-marker.is-warning { background:rgba(64,43,15,.96); border-color:rgba(245,158,11,.8); }
+.cga-square-marker.is-good { background:rgba(8,40,35,.96); border-color:rgba(34,197,94,.72); }
 .cga-live-feedback {
   width: min(100%,560px); margin: 10px auto 0; padding: 10px 12px;
   border-radius: 10px; border: 1px solid rgba(124,205,236,.22);

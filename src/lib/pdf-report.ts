@@ -202,7 +202,7 @@ function card(commands: string[], x: number, y: number, w: number, label: string
   text(commands, value, x + 12, y + 28, 24, 'F2', NAVY)
   text(commands, foot, x + 12, y + 12, 7.5, 'F1', MUTED)
 }
-function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNarrative = '') {
+function overviewPage(analysis: GameAnalysis, page: number, total: number) {
   const commands: string[] = []
   header(commands, 'GAME OVERVIEW', page, total)
   rect(commands, 38, 596, 536, 96, PALE, [211, 231, 241])
@@ -247,17 +247,131 @@ function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNar
     text(commands, 'Black avg: ' + (avgBlack === undefined ? '—' : formatClockSeconds(avgBlack)) + ' · ' + timedBlack.length + ' timed moves · Time control: ' + (analysis.timeControl || 'not supplied'), 38, narrativeY - 28, 7.1, 'F1', INK)
     narrativeY -= 48
   }
-  if (aiNarrative.trim()) {
-    text(commands, 'AI GAME REVIEW', 38, narrativeY, 8, 'F2', BLUE)
-    const aiLines = wrap(aiNarrative.replace(/\s+/g, ' '), 105).slice(0, 3)
-    if (aiLines.length === 3 && wrap(aiNarrative.replace(/\s+/g, ' '), 105).length > 3) aiLines[2] += '...'
-    aiLines.forEach((row, i) => text(commands, row, 38, narrativeY - 14 - i * 11, 7.1, 'F1', INK))
-  }
   rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
   wrap('Engine alignment and clock speed are review context only. A single PGN cannot establish cheating or intent.', 112)
     .slice(0, 2).forEach((row, i) => text(commands, row, 50, 68 - i * 11, 6.7, 'F1', MUTED))
   return commands.join('\n')
 }
+
+function evaluationPoints(analysis: GameAnalysis) {
+  const moves = analysis.moves
+  if (!moves.length) return []
+  const stride = Math.max(1, Math.ceil(moves.length / 72))
+  const indices = Array.from({ length: moves.length }, (_, index) => index).filter((index) => index % stride === 0)
+  if (indices[indices.length - 1] !== moves.length - 1) indices.push(moves.length - 1)
+  return indices.map((index) => ({ index, move: moves[index] }))
+}
+
+function performancePage(analysis: GameAnalysis, page: number, total: number) {
+  const commands: string[] = []
+  header(commands, 'PERFORMANCE & KEY MOMENTS', page, total)
+  text(commands, 'POSITION EVALUATION', 42, 680, 8, 'F2', BLUE)
+  text(commands, 'White perspective | Positive values favour White', 42, 666, 7.1, 'F1', MUTED)
+  rect(commands, 38, 427, 536, 220, PALE, [211, 231, 241])
+
+  const points = evaluationPoints(analysis)
+  const plotLeft = 82
+  const plotRight = 550
+  const plotBottom = 458
+  const plotTop = 612
+  const maxAbs = Math.max(300, ...analysis.moves.map((move) => Math.abs(move.evalAfter)))
+  const bound = Math.min(2000, Math.ceil(maxAbs / 100) * 100)
+  const yFor = (cp: number) => plotBottom + ((Math.max(-bound, Math.min(bound, cp)) + bound) / (bound * 2)) * (plotTop - plotBottom)
+
+  for (let tick = -2; tick <= 2; tick++) {
+    const cp = (bound * tick) / 2
+    const y = yFor(cp)
+    line(commands, plotLeft, y, plotRight, y, tick === 0 ? [98, 136, 161] : [216, 229, 237], tick === 0 ? 1.05 : 0.45)
+    text(commands, score(cp), 43, y - 2, 6.2, 'F1', MUTED)
+  }
+  line(commands, plotLeft, plotBottom, plotLeft, plotTop, [153, 180, 196], 0.7)
+  line(commands, plotLeft, plotBottom, plotRight, plotBottom, [153, 180, 196], 0.7)
+
+  if (points.length === 1) {
+    const y = yFor(points[0].move.evalAfter)
+    commands.push(color(CYAN) + ' rg ' + circlePath(plotLeft, y, 2.8) + ' f')
+  }
+  for (let index = 1; index < points.length; index++) {
+    const previous = points[index - 1]
+    const current = points[index]
+    const x1 = plotLeft + (previous.index / Math.max(1, analysis.moves.length - 1)) * (plotRight - plotLeft)
+    const x2 = plotLeft + (current.index / Math.max(1, analysis.moves.length - 1)) * (plotRight - plotLeft)
+    const y1 = yFor(previous.move.evalAfter)
+    const y2 = yFor(current.move.evalAfter)
+    commands.push(color(CYAN) + ' RG 1.8 w ' + x1.toFixed(2) + ' ' + y1.toFixed(2) + ' m ' + x2.toFixed(2) + ' ' + y2.toFixed(2) + ' l S')
+    if (['blunder', 'mistake', 'inaccuracy', 'missed'].includes(current.move.classification)) {
+      commands.push(color(classificationColor(current.move.classification)) + ' rg ' + circlePath(x2, y2, 2.3) + ' f')
+    }
+  }
+  text(commands, 'START', plotLeft, 443, 6.2, 'F1', MUTED)
+  text(commands, 'MOVE ' + analysis.moves.length, plotRight - 37, 443, 6.2, 'F1', MUTED)
+  text(commands, 'ENGINE-BASED EVALUATION | SELECTED ANALYSIS DEPTH', 42, 416, 6.2, 'F2', MUTED)
+
+  text(commands, 'TURNING POINTS & REVIEW PRIORITIES', 42, 393, 8, 'F2', BLUE)
+  const critical = analysis.moves
+    .map((move, index) => ({ move, index }))
+    .filter(({ move }) => ['blunder', 'mistake', 'inaccuracy', 'missed'].includes(move.classification))
+    .sort((a, b) => Math.abs(b.move.evalChange) - Math.abs(a.move.evalChange))
+  const selected = (critical.length ? critical : analysis.moves.map((move, index) => ({ move, index }))
+    .sort((a, b) => Math.abs(b.move.evalChange) - Math.abs(a.move.evalChange))).slice(0, 8)
+  if (!selected.length) {
+    text(commands, 'No move-by-move positions were available for this report.', 44, 365, 8, 'F1', MUTED)
+  } else {
+    const columns = [44, 124, 244, 336, 433, 510]
+    text(commands, 'MOVE', columns[0], 374, 6.1, 'F2', MUTED)
+    text(commands, 'PLAYER', columns[1], 374, 6.1, 'F2', MUTED)
+    text(commands, 'QUALITY', columns[2], 374, 6.1, 'F2', MUTED)
+    text(commands, 'EVAL SHIFT', columns[3], 374, 6.1, 'F2', MUTED)
+    text(commands, 'LOSS', columns[4], 374, 6.1, 'F2', MUTED)
+    line(commands, 40, 367, 570, 367, [189, 220, 237], 0.7)
+    selected.forEach(({ move }, index) => {
+      const y = 349 - index * 25
+      if (index % 2 === 0) rect(commands, 40, y - 6, 530, 21, PALE)
+      text(commands, move.moveNumber + (move.color === 'w' ? '.' : '...') + ' ' + move.san, columns[0], y, 7.1, 'F2', NAVY)
+      text(commands, move.color === 'w' ? analysis.white.slice(0, 14) : analysis.black.slice(0, 14), columns[1], y, 6.7, 'F1', INK)
+      classificationMark(commands, move.classification, columns[2], y - 1, 9)
+      text(commands, score(move.evalBefore) + ' > ' + score(move.evalAfter), columns[3], y, 6.6, 'F1', INK)
+      const loss = Math.max(0, move.color === 'w' ? move.evalBefore - move.evalAfter : move.evalAfter - move.evalBefore)
+      text(commands, Math.round(loss) + ' cp', columns[4], y, 6.6, 'F2', classificationColor(move.classification))
+    })
+  }
+  rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
+  wrap('Evaluation is a Stockfish estimate from the analysed positions. It can vary with depth, engine build and search time.', 112)
+    .slice(0, 2).forEach((row, index) => text(commands, row, 50, 68 - index * 11, 6.6, 'F1', MUTED))
+  return commands.join('\\n')
+}
+
+function aiReviewPages(narrative: string, meta: string, firstPage: number, total: number) {
+  if (!narrative.trim()) return []
+  const lines: string[] = []
+  for (const paragraph of narrative.replace(/\\r/g, '').split('\\n')) {
+    if (!paragraph.trim()) {
+      lines.push('')
+      continue
+    }
+    lines.push(...wrap(paragraph.trim(), 104))
+  }
+  const pageSize = 48
+  const pages: string[] = []
+  const pageCount = Math.max(1, Math.ceil(lines.length / pageSize))
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+    const commands: string[] = []
+    const page = firstPage + pageIndex
+    header(commands, 'AI COACH REVIEW', page, total)
+    text(commands, 'AI-GENERATED GAME COMMENTARY', 42, 680, 8, 'F2', BLUE)
+    if (meta) text(commands, ascii(meta).slice(0, 110), 42, 665, 6.8, 'F1', MUTED)
+    rect(commands, 38, 112, 536, 535, [249, 252, 254], [211, 231, 241])
+    const pageLines = lines.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize)
+    pageLines.forEach((row, index) => {
+      if (row) text(commands, row, 52, 625 - index * 10.8, 7.6, 'F1', INK)
+    })
+    line(commands, 52, 95, 560, 95, [196, 221, 235], 0.6)
+    text(commands, 'AI commentary is educational assistance. Verify tactical claims on the board and with the engine.', 52, 80, 6.5, 'F1', MUTED)
+    pages.push(commands.join('\\n'))
+  }
+  return pages
+}
+
 function movePages(analysis: GameAnalysis, start: number, page: number, total: number) {
   const commands: string[] = []
   header(commands, 'MOVE-BY-MOVE REVIEW', page, total)
@@ -291,12 +405,21 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
   text(commands, 'Move labels are CGA engine-based heuristics; they are not official Chess.com classifications.', 38, noteY, 7, 'F1', MUTED)
   return commands.join('\n')
 }
-function buildPdf(analysis: GameAnalysis, aiNarrative = ''): Blob {
+function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
   const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 32))
-  const pageStreams = [overviewPage(analysis, 1, movePageCount + 1, aiNarrative)]
+  const aiLines = aiNarrative.trim()
+    ? aiNarrative.replace(/\\r/g, '').split('\\n').reduce((total, paragraph) => total + (paragraph.trim() ? wrap(paragraph.trim(), 104).length : 1), 0)
+    : 0
+  const aiPageCount = aiLines ? Math.max(1, Math.ceil(aiLines / 48)) : 0
+  const totalPages = 2 + movePageCount + aiPageCount
+  const pageStreams = [
+    overviewPage(analysis, 1, totalPages),
+    performancePage(analysis, 2, totalPages),
+  ]
   for (let index = 0; index < movePageCount; index++) {
-    pageStreams.push(movePages(analysis, index * 32, index + 2, movePageCount + 1))
+    pageStreams.push(movePages(analysis, index * 32, index + 3, totalPages))
   }
+  pageStreams.push(...aiReviewPages(aiNarrative, aiMeta, movePageCount + 3, totalPages))
   const objects: string[] = []
   const pageRefs: string[] = []
   const pageCount = pageStreams.length
@@ -338,11 +461,11 @@ function buildPdf(analysis: GameAnalysis, aiNarrative = ''): Blob {
   pdf += 'trailer<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF'
   return new Blob([pdf], { type: 'application/pdf' })
 }
-export function buildAnalysisPdf(analysis: GameAnalysis, aiNarrative = ''): Blob {
-  return buildPdf(analysis, aiNarrative)
+export function buildAnalysisPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
+  return buildPdf(analysis, aiNarrative, aiMeta)
 }
-export function downloadPdf(analysis: GameAnalysis, aiNarrative = '') {
+export function downloadPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = '') {
   const safeWhite = analysis.white.replace(/[^a-z0-9_-]+/gi, '_')
   const safeBlack = analysis.black.replace(/[^a-z0-9_-]+/gi, '_')
-  downloadBlob(buildAnalysisPdf(analysis, aiNarrative), 'CGA_' + safeWhite + '_vs_' + safeBlack + '.pdf', 'application/pdf')
+  downloadBlob(buildAnalysisPdf(analysis, aiNarrative, aiMeta), 'CGA_' + safeWhite + '_vs_' + safeBlack + '_analysis_report.pdf', 'application/pdf')
 }

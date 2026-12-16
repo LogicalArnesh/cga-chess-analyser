@@ -463,7 +463,7 @@ export default function App() {
       applyFen(afterFen,move.san,record)
       return true
     } catch { return false }
-  },[fen,busy,cursor,lines,linesFen])
+  },[fen,busy,cursor,lines,linesFen,settings.engineDepth])
 
   function playSan(value: string) {
     const input = value.trim()

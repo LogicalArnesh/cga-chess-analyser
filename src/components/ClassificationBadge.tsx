@@ -11,7 +11,7 @@ function ClassificationGlyph({ classification }: { classification: MoveClassific
   const textSize = classification === 'blunder' || classification === 'inaccuracy' ? 11 : 15
 
   return (
-    <svg viewBox="0 0 24 24" width="100%" height="100%" role="img" aria-hidden="true" focusable="false">
+    <svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor" aria-hidden="true" focusable="false">
       {classification === 'brilliant' && (
         <text x="12" y="17" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize="15" fontWeight="900" letterSpacing="-1.2">!!</text>
       )}

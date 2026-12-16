@@ -272,7 +272,7 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
     text(commands, best, 366, y, 6.9, 'F1', BLUE)
     const spent = move.elapsedSeconds === undefined ? '-' : formatClockSeconds(move.elapsedSeconds)
     const left = move.clockRemainingSeconds === undefined ? '-' : formatClockSeconds(move.clockRemainingSeconds)
-    const stamp = move.timestamp ? (move.timestamp.match(/(?:T|\\s)(\\d{2}:\\d{2}(?::\\d{2})?)/)?.[1] || move.timestamp.slice(0, 8)) : ''
+    const stamp = move.timestamp ? (move.timestamp.match(/(?:T|\s)(\d{2}:\d{2}(?::\d{2})?)/)?.[1] || move.timestamp.slice(0, 8)) : ''
     text(commands, spent + ' / ' + left + (stamp ? ' / ' + stamp : ''), 468, y, 5.9, 'F1', MUTED)
   })
   const noteY = 72

@@ -338,13 +338,13 @@ function performancePage(analysis: GameAnalysis, page: number, total: number) {
   rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
   wrap('Evaluation is a Stockfish estimate from the analysed positions. It can vary with depth, engine build and search time.', 112)
     .slice(0, 2).forEach((row, index) => text(commands, row, 50, 68 - index * 11, 6.6, 'F1', MUTED))
-  return commands.join('\\n')
+  return commands.join('\n')
 }
 
 function aiReviewPages(narrative: string, meta: string, firstPage: number, total: number) {
   if (!narrative.trim()) return []
   const lines: string[] = []
-  for (const paragraph of narrative.replace(/\\r/g, '').split('\\n')) {
+  for (const paragraph of narrative.replace(/\r/g, '').split('\n')) {
     if (!paragraph.trim()) {
       lines.push('')
       continue
@@ -367,7 +367,7 @@ function aiReviewPages(narrative: string, meta: string, firstPage: number, total
     })
     line(commands, 52, 95, 560, 95, [196, 221, 235], 0.6)
     text(commands, 'AI commentary is educational assistance. Verify tactical claims on the board and with the engine.', 52, 80, 6.5, 'F1', MUTED)
-    pages.push(commands.join('\\n'))
+    pages.push(commands.join('\n'))
   }
   return pages
 }
@@ -408,7 +408,7 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
 function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
   const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 32))
   const aiLines = aiNarrative.trim()
-    ? aiNarrative.replace(/\\r/g, '').split('\\n').reduce((total, paragraph) => total + (paragraph.trim() ? wrap(paragraph.trim(), 104).length : 1), 0)
+    ? aiNarrative.replace(/\r/g, '').split('\n').reduce((total, paragraph) => total + (paragraph.trim() ? wrap(paragraph.trim(), 104).length : 1), 0)
     : 0
   const aiPageCount = aiLines ? Math.max(1, Math.ceil(aiLines / 48)) : 0
   const totalPages = 2 + movePageCount + aiPageCount

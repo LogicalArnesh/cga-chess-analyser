@@ -98,6 +98,13 @@ function ascii(value: string) {
     .replace(/[–—]/g, '-')
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
+    .replace(/[·•]/g, ' | ')
+    .replace(/[→⇒]/g, ' -> ')
+    .replace(/[←⇐]/g, ' <- ')
+    .replace(/[…]/g, '...')
+    .replace(/[✓]/g, 'v')
+    .replace(/[★]/g, '*')
+    .replace(/[⊗]/g, '(x)')
     .replace(/[^\x20-\x7E]/g, '?')
 }
 function escapePdf(value: string) {
@@ -173,7 +180,10 @@ function brief(analysis: GameAnalysis) {
   if (blunders + mistakes + inaccuracies === 0) {
     return 'The reviewed game contained no moves classified as blunders, mistakes or inaccuracies by CGA at the selected search settings.'
   }
-  return 'CGA flagged ' + blunders + ' blunder(s), ' + mistakes + ' mistake(s) and ' + inaccuracies + ' inaccuracy/ies. Review the highlighted moments to see where the evaluation shifted most.'
+  const quantity = (count: number, one: string, many: string) => count + ' ' + (count === 1 ? one : many)
+  return 'CGA flagged ' + quantity(blunders, 'blunder', 'blunders') + ', ' +
+    quantity(mistakes, 'mistake', 'mistakes') + ', and ' + quantity(inaccuracies, 'inaccuracy', 'inaccuracies') +
+    '. Review the highlighted moments for the biggest evaluation swings.'
 }
 function header(commands: string[], title: string, page: number, total: number) {
   rect(commands, 0, 744, 612, 48, NAVY)
@@ -239,7 +249,9 @@ function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNar
   }
   if (aiNarrative.trim()) {
     text(commands, 'AI GAME REVIEW', 38, narrativeY, 8, 'F2', BLUE)
-    wrap(aiNarrative.replace(/\s+/g, ' '), 105).slice(0, 3).forEach((row, i) => text(commands, row, 38, narrativeY - 14 - i * 11, 7.1, 'F1', INK))
+    const aiLines = wrap(aiNarrative.replace(/\s+/g, ' '), 105).slice(0, 3)
+    if (aiLines.length === 3 && wrap(aiNarrative.replace(/\s+/g, ' '), 105).length > 3) aiLines[2] += '...'
+    aiLines.forEach((row, i) => text(commands, row, 38, narrativeY - 14 - i * 11, 7.1, 'F1', INK))
   }
   rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
   wrap('Engine alignment and clock speed are review context only. A single PGN cannot establish cheating or intent.', 112)

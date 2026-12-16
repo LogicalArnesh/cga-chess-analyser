@@ -442,10 +442,20 @@ function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
   }
   const font1Id = firstPageObject + pageCount * 2
   const font2Id = font1Id + 1
+  const infoId = font2Id + 1
   objects.unshift('2 0 obj<< /Type /Pages /Kids [' + pageRefs.join(' ') + '] /Count ' + pageCount + ' >>endobj')
   objects.unshift('1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj')
   objects.push(font1Id + ' 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj')
   objects.push(font2Id + ' 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>endobj')
+  const now = new Date()
+  const pdfDate = 'D:' + now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') +
+    String(now.getDate()).padStart(2, '0') + String(now.getHours()).padStart(2, '0') +
+    String(now.getMinutes()).padStart(2, '0') + String(now.getSeconds()).padStart(2, '0')
+  objects.push(
+    infoId + ' 0 obj<< /Title (' + escapePdf('CGA Chess Studio Analysis - ' + analysis.white + ' vs ' + analysis.black) +
+    ') /Author (Arnesh) /Creator (CGA Chess Studio) /Producer (CGA Chess Studio Report Engine)' +
+    ' /Subject (Stockfish game analysis, move classifications and training notes) /CreationDate (' + pdfDate + ') >>endobj'
+  )
 
   let pdf = '%PDF-1.4\n'
   const offsets: number[] = [0]
@@ -458,7 +468,7 @@ function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
   for (let index = 1; index < offsets.length; index++) {
     pdf += String(offsets[index]).padStart(10, '0') + ' 00000 n \n'
   }
-  pdf += 'trailer<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF'
+  pdf += 'trailer<< /Size ' + (objects.length + 1) + ' /Root 1 0 R /Info ' + infoId + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF'
   return new Blob([pdf], { type: 'application/pdf' })
 }
 export function buildAnalysisPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {

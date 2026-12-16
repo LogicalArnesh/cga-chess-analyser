@@ -105,6 +105,7 @@ assert.match(pdf, /Brilliant/, 'Classification names must be in the report')
 assert.match(pdf, /Missed Win/, 'Missed-win classification must be in the report')
 assert.match(pdf, /\?\!/, 'Inaccuracy mark must be included')
 assert.match(pdf, /\?\?/, 'Blunder mark must be included')
+assert.match(pdf, /White avg: 0:02 \\| 7 timed moves/, 'Clock separators must be printable, not replacement question marks')
 
 const startXref = Number(pdf.match(/startxref\n(\d+)\n%%EOF$/)?.[1])
 assert.ok(Number.isInteger(startXref) && pdf.slice(startXref, startXref + 4) === 'xref', 'Cross-reference offset must point to xref')

@@ -111,6 +111,19 @@ export const CLASSIFICATION_LABELS: Record<MoveClassification, string> = {
   missed: 'Missed Win'
 }
 
+export const CLASSIFICATION_SYMBOLS: Record<MoveClassification, string> = {
+  brilliant: '!!',
+  great: '!',
+  best: '*',
+  excellent: '✓',
+  good: '●',
+  book: 'BOOK',
+  inaccuracy: '?!',
+  mistake: '?',
+  blunder: '??',
+  missed: '⊗',
+}
+
 export const CLASSIFICATION_COLORS: Record<MoveClassification, string> = {
   brilliant: '#36c5e7',
   great: '#3b82f6',

@@ -6,6 +6,7 @@ import { analyseGame, classifyLiveMoveLoss, formatEval } from './lib/analysis'
 import {
   deleteAnalysis,
   deleteGame,
+  deleteAiMemory,
   defaultSettings,
   loadAnalyses,
   loadSavedGames,
@@ -13,6 +14,11 @@ import {
   saveAnalysis,
   saveGame,
   saveSettings,
+  loadAiMemory,
+  loadActiveGameId,
+  saveAiMemory,
+  saveActiveGameId,
+  type AiCoachExchange,
   type AppSettings,
 } from './lib/storage'
 import { downloadBlob } from './lib/download'
@@ -149,11 +155,12 @@ export default function App() {
   const [savedGames, setSavedGames] = useState<SavedGame[]>([])
   const [whiteName, setWhiteName] = useState(settings.whiteName || 'White')
   const [blackName, setBlackName] = useState(settings.blackName || 'Black')
-  const [gameId, setGameId] = useState(() => uid())
+  const [gameId, setGameId] = useState(() => loadActiveGameId() || uid())
   const [showArrows, setShowArrows] = useState(true)
   const [toast, setToast] = useState('')
   const [aiQuestion, setAiQuestion] = useState('Explain the current position and suggest a practical plan.')
   const [aiAnswer, setAiAnswer] = useState('')
+  const [aiHistory, setAiHistory] = useState<AiCoachExchange[]>([])
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState('')
   // Provider keys stay out of browser storage. The NEXUS database is a shared encrypted vault.
@@ -174,6 +181,8 @@ export default function App() {
   const [emailStatus, setEmailStatus] = useState('')
   const [liveMoveReviews, setLiveMoveReviews] = useState<LiveMoveReview[]>([])
   const [aiReport, setAiReport] = useState('')
+  const [aiReportMeta, setAiReportMeta] = useState('')
+  const [aiReportError, setAiReportError] = useState('')
   const [aiReportBusy, setAiReportBusy] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -185,9 +194,49 @@ export default function App() {
   )
 
   useEffect(() => {
-    setAnalyses(loadAnalyses())
-    setSavedGames(loadSavedGames())
+    const storedAnalyses = loadAnalyses()
+    const storedGames = loadSavedGames()
+    setAnalyses(storedAnalyses)
+    setSavedGames(storedGames)
+
+    // Restore the last active, automatically saved game after a browser refresh.
+    const activeId = loadActiveGameId()
+    if (!activeId) return
+    const savedGame = storedGames.find((item) => item.id === activeId)
+    if (savedGame) {
+      loadSavedGame(savedGame)
+      return
+    }
+    const storedAnalysis = storedAnalyses.find((item) => item.id === activeId)
+    if (storedAnalysis) {
+      loadSavedGame({
+        id: storedAnalysis.id,
+        title: storedAnalysis.title,
+        white: storedAnalysis.white,
+        black: storedAnalysis.black,
+        result: storedAnalysis.result,
+        date: storedAnalysis.date,
+        pgn: storedAnalysis.pgn,
+        createdAt: storedAnalysis.createdAt,
+        analysisId: storedAnalysis.id,
+      })
+    }
   }, [])
+
+  useEffect(() => {
+    saveActiveGameId(gameId)
+  }, [gameId])
+
+  useEffect(() => {
+    const memory = loadAiMemory(gameId)
+    setAiHistory(memory.coachHistory)
+    const latest = memory.coachHistory[memory.coachHistory.length - 1]
+    setAiAnswer(latest?.answer || '')
+    setAiMeta(latest?.meta || '')
+    setAiReport(memory.gameReport)
+    setAiReportMeta(memory.gameReportMeta)
+    setAiReportError('')
+  }, [gameId])
 
   useEffect(() => {
     let active = true
@@ -384,8 +433,6 @@ export default function App() {
     }
     setAiBusy(true)
     setAiError('')
-    setAiMeta('')
-    setAiAnswer('')
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 50000)
     const recentMoves = analysis && reviewIdx >= 0
@@ -414,9 +461,24 @@ export default function App() {
       }
       if (!response.ok) throw new Error(payload.error || 'The AI coach request failed.')
       if (!payload.text) throw new Error('The AI coach returned an empty response.')
-      setAiAnswer(payload.text)
       const fallback = payload.fallbackFrom?.length ? ' · fallback used after ' + payload.fallbackFrom.join(', ') : ''
-      setAiMeta('Answered by ' + (payload.providerUsed || 'AI provider') + (payload.modelUsed ? ' / ' + payload.modelUsed : '') + fallback)
+      const meta = 'Answered by ' + (payload.providerUsed || 'AI provider') + (payload.modelUsed ? ' / ' + payload.modelUsed : '') + fallback
+      const exchange: AiCoachExchange = {
+        id: uid(),
+        question,
+        answer: payload.text,
+        meta,
+        fen: currentMove?.fenBefore || fen,
+        selectedMove: currentMove?.san || (cursor > 0 ? moveSans[cursor - 1] : ''),
+        createdAt: Date.now(),
+      }
+      const nextHistory = [...aiHistory, exchange].slice(-10)
+      setAiHistory(nextHistory)
+      setAiAnswer(payload.text)
+      setAiMeta(meta)
+      if (!saveAiMemory(gameId, { coachHistory: nextHistory })) {
+        setAiError('Answer received, but this browser could not save it. Check local storage space or browser privacy settings.')
+      }
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'The AI coach could not answer.'
       setAiError(message.includes('abort')
@@ -448,7 +510,7 @@ export default function App() {
     setMoveSans((previous) => [...previous.slice(0,cursor),sanMove])
     setCursor(cursor+1)
     if(record) setLiveMoveReviews((previous) => [...previous.slice(0,cursor),record])
-    setAnalysis(null); setReviewIdx(-1); setAiReport('')
+    setAnalysis(null); setReviewIdx(-1)
   }
 
   const onPieceMove = useCallback((from: Square,to: Square,promotion:'q'|'r'|'b'|'n'='q') => {
@@ -624,7 +686,6 @@ export default function App() {
       setCursor(sans.length)
       setAnalysis(report)
       setLiveMoveReviews([])
-      setAiReport('')
       setReviewIdx(-1)
       setGameId(record.id)
       setWhiteName(record.white)
@@ -639,6 +700,8 @@ export default function App() {
 
   function removeSavedGame(id: string) {
     deleteGame(id)
+    deleteAiMemory(id)
+    if (gameId === id) setGameId(uid())
     setSavedGames(loadSavedGames())
     showToast('Saved game removed')
   }
@@ -848,8 +911,9 @@ export default function App() {
   async function generateAiReport() {
     if (!analysis) return
     const providers = providerPayload()
-    if (!providers.length && !(adminAuthenticated && savedAiKeys.length)) { setAiReport('Unlock the CGA admin vault and add a provider key, or enter a temporary key above.'); return }
-    setAiReportBusy(true); setAiReport('')
+    if (!providers.length && !(adminAuthenticated && savedAiKeys.length)) { setAiReportError('Unlock the CGA admin vault and add a provider key, or validate a temporary key above.'); return }
+    setAiReportBusy(true)
+    setAiReportError('')
     try {
       const moments = keyMoments.map(({move}) => ({
         move: move.moveNumber + (move.color === 'w' ? '.' : '...') + move.san,
@@ -875,11 +939,15 @@ export default function App() {
       })
       const payload = await response.json().catch(()=>({})) as {text?:string;error?:string;providerUsed?:string;modelUsed?:string}
       if (!response.ok || !payload.text) throw new Error(payload.error || 'AI report generation failed.')
+      const reportMeta = 'Game report written by ' + (payload.providerUsed || 'AI provider') + (payload.modelUsed ? ' / ' + payload.modelUsed : '')
       setAiReport(payload.text)
-      setAiMeta('Game report written by ' + (payload.providerUsed || 'AI provider') + (payload.modelUsed ? ' / ' + payload.modelUsed : ''))
-      showToast('AI game review generated')
+      setAiReportMeta(reportMeta)
+      if (!saveAiMemory(gameId, { gameReport: payload.text, gameReportMeta: reportMeta })) {
+        setAiReportError('Report generated, but this browser could not save it. Check local storage space or browser privacy settings.')
+      }
+      showToast('AI game review generated and saved')
     } catch(error) {
-      setAiReport('AI game report could not be generated: ' + (error instanceof Error ? error.message : 'provider request failed'))
+      setAiReportError('AI game report could not be generated: ' + (error instanceof Error ? error.message : 'provider request failed'))
     } finally { setAiReportBusy(false) }
   }
 
@@ -888,7 +956,7 @@ export default function App() {
     if (!emailReady || !emailTo.trim()) { setEmailStatus('Check the server email connection and enter a recipient email first.'); return }
     setEmailBusy(true); setEmailStatus('Preparing the branded PDF and sending through the configured mail service…')
     try {
-      const bytes = new Uint8Array(await buildAnalysisPdf(analysis, aiReport).arrayBuffer())
+      const bytes = new Uint8Array(await buildAnalysisPdf(analysis, aiReport, aiReportMeta).arrayBuffer())
       let binary = ''
       const size = 0x8000
       for(let offset=0;offset<bytes.length;offset+=size) binary += String.fromCharCode(...bytes.subarray(offset,offset+size))
@@ -1333,7 +1401,8 @@ export default function App() {
                 </p>
                 <small>Engine: Stockfish 19 {analysis.engineBuild === 'full' ? 'Full' : 'Lite'} · Move labels and accuracy are CGA estimates, not official Chess.com ratings.</small>
                 <div className="cga-ai-report-actions"><button className="cga-button" type="button" onClick={() => void generateAiReport()} disabled={aiReportBusy}>{aiReportBusy ? 'Writing AI review…' : aiReport ? 'Regenerate AI game review' : 'Generate AI game review'}</button><small>Uses your configured AI fallback order.</small></div>
-                {aiReport && <div className="cga-ai-report-text"><strong>AI GAME REVIEW</strong><p>{aiReport}</p>{aiMeta && <small>{aiMeta}</small>}</div>}
+                {aiReportError && <div className="cga-inline-warning" role="status">{aiReportError}</div>}
+                {aiReport && <div className="cga-ai-report-text"><strong>AI GAME REVIEW · SAVED WITH THIS GAME</strong><p>{aiReport}</p>{aiReportMeta && <small>{aiReportMeta}</small>}</div>}
               </div>
 
               <div className="cga-accuracy-grid">
@@ -1408,8 +1477,8 @@ export default function App() {
 
               <div className="cga-report-actions">
                 <button className="cga-button" type="button" onClick={() => downloadPgn(analysis, true)}>Download annotated PGN</button>
-                <button className="cga-button" type="button" onClick={() => downloadJson(analysis)}>Download JSON report</button>
-                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis, aiReport)}>Download premium PDF</button>
+                <button className="cga-button" type="button" onClick={() => downloadJson(analysis, { coachHistory: aiHistory, gameReport: aiReport, gameReportMeta: aiReportMeta })}>Download JSON + AI report</button>
+                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis, aiReport, aiReportMeta)}>Download premium PDF</button>
               </div>
 
               <div className="cga-email-card">
@@ -1501,14 +1570,24 @@ export default function App() {
             </div>
             {aiBusy && <div className="cga-ai-thinking" role="status">The coach is reviewing the position…</div>}
             {aiError && <div className="cga-inline-error" role="alert">{aiError}</div>}
-            {aiAnswer && (
-              <div className="cga-ai-output">
-                <strong>COACH RESPONSE</strong>
-                <p>{aiAnswer}</p>
-                {aiMeta && <small>{aiMeta}</small>}
+            {!!aiHistory.length && (
+              <div className="cga-ai-conversation-list" aria-label="Saved AI coach conversation">
+                {aiHistory.map((entry) => (
+                  <article className="cga-ai-exchange" key={entry.id}>
+                    <div className="cga-ai-question"><span>YOU ASKED</span><p>{entry.question}</p></div>
+                    <div className="cga-ai-output">
+                      <strong>COACH RESPONSE</strong>
+                      <p>{entry.answer}</p>
+                      <small>{entry.meta} · {new Date(entry.createdAt).toLocaleString()}</small>
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
-            <p className="cga-ai-disclaimer">CGA sends the position and your prompt to enabled providers in priority order. On a provider failure it tries the next validated provider. API keys stay in memory only and clear when this page is reloaded; provider usage may incur charges.</p>
+            {!aiHistory.length && aiAnswer && (
+              <div className="cga-ai-output"><strong>COACH RESPONSE</strong><p>{aiAnswer}</p>{aiMeta && <small>{aiMeta}</small>}</div>
+            )}
+            <p className="cga-ai-disclaimer">CGA saves this game's coach conversation in this browser. Provider keys are never included in saved chat history; shared vault keys remain encrypted server-side. Provider usage may incur charges.</p>
           </section>
 
           <section className="cga-panel cga-moves-panel">

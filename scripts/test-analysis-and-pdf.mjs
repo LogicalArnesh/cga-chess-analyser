@@ -9,6 +9,7 @@ import { Chess } from 'chess.js'
 const temp = await mkdtemp(join(tmpdir(), 'cga-report-test-'))
 const analysisBundle = join(temp, 'analysis.mjs')
 const pdfBundle = join(temp, 'pdf-report.mjs')
+const storageBundle = join(temp, 'storage.mjs')
 
 await build({
   entryPoints: [resolve('src/lib/analysis.ts')],
@@ -25,10 +26,26 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
+}) 
+await build({
+  entryPoints: [resolve('src/lib/storage.ts')],
+  outfile: storageBundle,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
 })
 
 const { classifyLiveMoveLoss } = await import(pathToFileURL(analysisBundle).href)
 const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
+
+const storageData = new Map()
+globalThis.localStorage = {
+  getItem: (key) => storageData.has(key) ? storageData.get(key) : null,
+  setItem: (key, value) => storageData.set(key, String(value)),
+  removeItem: (key) => storageData.delete(key),
+}
+const { loadAiMemory, saveAiMemory, loadActiveGameId, saveActiveGameId, deleteAiMemory } = await import(pathToFileURL(storageBundle).href)
 
 // A move which matches Stockfish's top choice must not be demoted by score drift
 // between two independent searches. A non-best move with the same loss is still
@@ -100,11 +117,14 @@ const bytes = Buffer.from(await blob.arrayBuffer())
 const pdf = bytes.toString('latin1')
 assert.ok(pdf.startsWith('%PDF-1.4'), 'PDF header must be present')
 assert.ok(pdf.endsWith('%%EOF'), 'PDF must have a valid EOF marker')
-assert.match(pdf, /\/Count 3\b/, '40 plies should produce an overview plus two move pages')
+assert.match(pdf, /\/Count 4\b/, '40 plies plus AI review should generate overview, performance, move review and AI section')
 assert.match(pdf, /Brilliant/, 'Classification names must be in the report')
 assert.match(pdf, /Missed Win/, 'Missed-win classification must be in the report')
 assert.match(pdf, /\?\!/, 'Inaccuracy mark must be included')
 assert.match(pdf, /\?\?/, 'Blunder mark must be included')
+assert.match(pdf, /POSITION EVALUATION/, 'The performance page must include an evaluation graph')
+assert.match(pdf, /AI-GENERATED GAME COMMENTARY/, 'The AI review must have a dedicated report section')
+assert.match(pdf, /This is a long AI review fixture/, 'AI report text must be included in the PDF')
 assert.match(pdf, /White avg: 0:02 \\| 7 timed moves/, 'Clock separators must be printable, not replacement question marks')
 
 const startXref = Number(pdf.match(/startxref\n(\d+)\n%%EOF$/)?.[1])
@@ -126,4 +146,24 @@ if (output) {
   await writeFile(resolve(output), bytes)
   console.log('PDF smoke fixture written to ' + resolve(output))
 }
-console.log('Analysis classification and multi-page PDF tests passed.')
+
+const exchange = {
+  id: 'coach-1',
+  question: 'Why was this move inaccurate?',
+  answer: 'The position after the move allows a tactical reply.',
+  meta: 'Answered by test-provider / test-model',
+  fen: '8/8/8/8/8/8/8/8 w - - 0 1',
+  selectedMove: 'e4',
+  createdAt: 1797400000000,
+}
+assert.equal(saveAiMemory('game-123', { coachHistory: [exchange], gameReport: 'Full AI report', gameReportMeta: 'Test model' }), true)
+const restoredMemory = loadAiMemory('game-123')
+assert.equal(restoredMemory.coachHistory.length, 1, 'AI coach history must be restored from local storage')
+assert.equal(restoredMemory.coachHistory[0].answer, exchange.answer)
+assert.equal(restoredMemory.gameReport, 'Full AI report', 'Generated AI report must survive reload')
+assert.equal(restoredMemory.gameReportMeta, 'Test model')
+saveActiveGameId('game-123')
+assert.equal(loadActiveGameId(), 'game-123', 'Last active game ID must survive reload')
+deleteAiMemory('game-123')
+assert.equal(loadAiMemory('game-123').coachHistory.length, 0, 'Deleting a game should clear its saved AI memory')
+console.log('Analysis classification, AI persistence and multi-page PDF tests passed.')

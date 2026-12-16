@@ -39,7 +39,6 @@ await build({
 const { classifyLiveMoveLoss } = await import(pathToFileURL(analysisBundle).href)
 const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
 
-const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
 const storageData = new Map()
 globalThis.localStorage = {
   getItem: (key) => storageData.has(key) ? storageData.get(key) : null,

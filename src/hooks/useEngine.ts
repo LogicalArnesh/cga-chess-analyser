@@ -7,9 +7,11 @@ export function useEngine(settings?: Partial<EngineSettings>) {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [lines, setLines] = useState<EngineLine[]>([])
+  const [linesFen, setLinesFen] = useState<string | null>(null)
   const [analysing, setAnalysing] = useState(false)
   const throttleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingLines = useRef<EngineLine[]>([])
+  const pendingFen = useRef<string | null>(null)
   const engineBuild: EngineBuild = settings?.engineBuild ?? 'full'
 
   useEffect(() => {
@@ -17,16 +19,23 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     setReady(false)
     setError('')
     setLines([])
+    setLinesFen(null)
+    pendingLines.current = []
+    pendingFen.current = null
     setAnalysing(false)
     let activeEngine = getEngine(engineBuild)
     engineRef.current = activeEngine
 
-    const subscribe = (engine: StockfishEngine) => engine.onUpdate((nextLines) => {
+    const subscribe = (engine: StockfishEngine) => engine.onUpdate((nextLines, fen) => {
       pendingLines.current = nextLines
+      pendingFen.current = fen
       if (throttleRef.current) return
       throttleRef.current = setTimeout(() => {
         throttleRef.current = null
-        if (active) setLines([...pendingLines.current])
+        if (active) {
+          setLines([...pendingLines.current])
+          setLinesFen(pendingFen.current)
+        }
       }, 60)
     })
     let unsubscribe = subscribe(activeEngine)
@@ -87,8 +96,13 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     if (!engineRef.current) return []
     setAnalysing(true)
     try {
+      setLines([])
+      setLinesFen(null)
+      pendingLines.current = []
+      pendingFen.current = null
       const result = await engineRef.current.analysePosition(fen, depth)
       setLines(result)
+      setLinesFen(fen)
       return result
     } finally {
       setAnalysing(false)
@@ -96,8 +110,13 @@ export function useEngine(settings?: Partial<EngineSettings>) {
   }, [])
 
   const startInfinite = useCallback((fen: string) => {
-    // Clear the previous position's candidate lines before a new search starts.
+    // Clear old candidate lines and their provenance before a new position is searched.
+    if (throttleRef.current) clearTimeout(throttleRef.current)
+    throttleRef.current = null
+    pendingLines.current = []
+    pendingFen.current = null
     setLines([])
+    setLinesFen(null)
     engineRef.current?.startInfinite(fen)
     setAnalysing(true)
   }, [])
@@ -107,5 +126,5 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     setAnalysing(false)
   }, [])
 
-  return { ready, error, lines, analysing, analyse, startInfinite, stop, engine: engineRef }
+  return { ready, error, lines, linesFen, analysing, analyse, startInfinite, stop, engine: engineRef }
 }

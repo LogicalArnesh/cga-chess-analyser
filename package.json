@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "postinstall": "node scripts/copy-stockfish.mjs",
     "test:import": "node scripts/test-chess-import.mjs",
-    "check:engine-assets": "node scripts/check-stockfish-assets.mjs"
+    "check:engine-assets": "node scripts/check-stockfish-assets.mjs",
+    "test:reports": "node scripts/test-analysis-and-pdf.mjs"
   },
   "dependencies": {
     "chess.js": "^1.0.0",

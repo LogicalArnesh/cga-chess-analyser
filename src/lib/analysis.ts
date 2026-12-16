@@ -56,10 +56,12 @@ function classifyMove(
   missedWin: boolean,
   isSharp: boolean,
 ): MoveClassification {
-  if (missedWin) return 'missed'
   if (playedIsBest && isSacrifice && loss < 35) return 'brilliant'
   if (playedIsBest && isForced && isSharp && loss < 25) return 'great'
-  if (playedIsBest && loss < 10) return 'best'
+  // The move is the engine's top choice. Search drift between separate
+  // positions must not demote that move into an inaccuracy or blunder.
+  if (playedIsBest) return 'best'
+  if (missedWin) return 'missed'
   if (loss < 20) return 'excellent'
   if (loss < 40) return 'good'
   if (loss < 80) return 'inaccuracy'

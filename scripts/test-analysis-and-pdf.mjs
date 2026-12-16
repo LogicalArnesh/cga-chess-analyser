@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict'
+import { build } from 'esbuild'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Chess } from 'chess.js'
+
+const temp = await mkdtemp(join(tmpdir(), 'cga-report-test-'))
+const analysisBundle = join(temp, 'analysis.mjs')
+const pdfBundle = join(temp, 'pdf-report.mjs')
+
+await build({
+  entryPoints: [resolve('src/lib/analysis.ts')],
+  outfile: analysisBundle,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+})
+await build({
+  entryPoints: [resolve('src/lib/pdf-report.ts')],
+  outfile: pdfBundle,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+})
+
+const { classifyLiveMoveLoss } = await import(pathToFileURL(analysisBundle).href)
+const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
+
+// A move which matches Stockfish's top choice must not be demoted by score drift
+// between two independent searches. A non-best move with the same loss is still
+// classified by the normal loss thresholds.
+assert.equal(classifyLiveMoveLoss(56, true), 'best', 'Stockfish top move must remain Best at 56 cp search drift')
+assert.equal(classifyLiveMoveLoss(56, false), 'inaccuracy', 'A 56 cp loss for a non-best move should remain an inaccuracy')
+assert.equal(classifyLiveMoveLoss(180, true), 'best', 'A matched engine-best move must not become a blunder because of search drift')
+
+// Build a deterministic 40-ply legal game to exercise the overview and multiple
+// move pages. Avoid terminal positions and repetitions while generating the line.
+const game = new Chess()
+const moves = []
+for (let index = 0; index < 40; index++) {
+  const legal = game.moves({ verbose: true })
+  if (!legal.length) throw new Error('Test game ended before 40 plies.')
+  const nonTerminal = legal.filter((candidate) => {
+    const probe = new Chess(game.fen())
+    probe.move({ from: candidate.from, to: candidate.to, promotion: candidate.promotion })
+    return !probe.isGameOver()
+  })
+  const choices = nonTerminal.length ? nonTerminal : legal
+  const candidate = choices[(index * 7 + 3) % choices.length]
+  const fenBefore = game.fen()
+  const played = game.move({ from: candidate.from, to: candidate.to, promotion: candidate.promotion })
+  if (!played) throw new Error('Could not construct the PDF test game.')
+  const fenAfter = game.fen()
+  moves.push({
+    moveNumber: Math.floor(index / 2) + 1,
+    color: played.color,
+    san: played.san,
+    uci: played.from + played.to + (played.promotion || ''),
+    fenBefore,
+    fenAfter,
+    bestMove: played.from + played.to + (played.promotion || ''),
+    evalBefore: index * 7 - 80,
+    evalAfter: index * 7 - 72,
+    evalChange: 8,
+    classification: ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder', 'missed'][index % 10],
+    depth: 20,
+    pv: [],
+    elapsedSeconds: index % 3 === 0 ? 2.4 : undefined,
+    clockRemainingSeconds: index % 3 === 0 ? 58.1 : undefined,
+    timestamp: index % 5 === 0 ? '2026-12-16T07:03:21Z' : undefined,
+  })
+}
+const kinds = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder', 'missed']
+const emptyStats = () => Object.fromEntries(kinds.map((kind) => [kind, 0]))
+const stats = { white: emptyStats(), black: emptyStats() }
+for (const move of moves) stats[move.color === 'w' ? 'white' : 'black'][move.classification]++
+const sample = {
+  id: 'pdf-smoke-test',
+  title: 'Very long demonstration player name vs Another demonstration player name',
+  white: 'A Very Long Demonstration Player Name for PDF Wrapping',
+  black: 'Another Very Long Demonstration Player Name for PDF Wrapping',
+  result: '*',
+  date: '2026.12.16',
+  pgn: game.pgn(),
+  engineBuild: 'full',
+  timeControl: '600+5',
+  moves,
+  accuracy: { white: 92, black: 89 },
+  stats,
+  averageCentipawnLoss: { white: 14, black: 21 },
+  createdAt: Date.now(),
+}
+const blob = buildAnalysisPdf(sample, 'This is a long AI review fixture to confirm that the PDF wraps report text cleanly and keeps the complete output inside the report layout. '.repeat(3))
+assert.equal(blob.type, 'application/pdf')
+const bytes = Buffer.from(await blob.arrayBuffer())
+const pdf = bytes.toString('latin1')
+assert.ok(pdf.startsWith('%PDF-1.4'), 'PDF header must be present')
+assert.ok(pdf.endsWith('%%EOF'), 'PDF must have a valid EOF marker')
+assert.match(pdf, /\/Count 3\b/, '40 plies should produce an overview plus two move pages')
+assert.match(pdf, /Brilliant/, 'Classification names must be in the report')
+assert.match(pdf, /Missed Win/, 'Missed-win classification must be in the report')
+assert.match(pdf, /\?\!/, 'Inaccuracy mark must be included')
+assert.match(pdf, /\?\?/, 'Blunder mark must be included')
+assert.match(pdf, /White avg: 0:02 \\| 7 timed moves/, 'Clock separators must be printable, not replacement question marks')
+
+const startXref = Number(pdf.match(/startxref\n(\d+)\n%%EOF$/)?.[1])
+assert.ok(Number.isInteger(startXref) && pdf.slice(startXref, startXref + 4) === 'xref', 'Cross-reference offset must point to xref')
+const xrefLines = pdf.slice(startXref).split('\n')
+const objectCount = Number(xrefLines[1].split(' ')[1])
+for (let id = 1; id < objectCount; id++) {
+  const entry = xrefLines[id + 2]
+  const offset = Number(entry.slice(0, 10))
+  assert.ok(pdf.slice(offset).startsWith(id + ' 0 obj'), 'xref entry must point to PDF object ' + id)
+}
+for (const match of pdf.matchAll(/\/Length (\d+) >>stream\n([\s\S]*?)\nendstream/g)) {
+  assert.equal(Buffer.byteLength(match[2], 'latin1'), Number(match[1]), 'PDF stream length must match its ASCII bytes')
+}
+
+const output = process.env.CGA_PDF_TEST_OUTPUT
+if (output) {
+  await mkdir(resolve(output, '..'), { recursive: true })
+  await writeFile(resolve(output), bytes)
+  console.log('PDF smoke fixture written to ' + resolve(output))
+}
+console.log('Analysis classification and multi-page PDF tests passed.')

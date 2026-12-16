@@ -129,7 +129,7 @@ export default function App() {
     }),
     [settings.engineDepth, settings.multipv, settings.engineBuild],
   )
-  const { ready, error: engineError, lines, analysing, startInfinite, stop } = useEngine(engineSettings)
+  const { ready, error: engineError, lines, linesFen, analysing, startInfinite, stop } = useEngine(engineSettings)
 
   const [history, setHistory] = useState<string[]>([START])
   const [moveSans, setMoveSans] = useState<string[]>([])
@@ -284,7 +284,7 @@ export default function App() {
   }, [currentMove, liveMoveFeedback])
 
   useEffect(() => {
-    if (analysis || !ready || !lines.length || cursor <= 0) return
+    if (analysis || !ready || !lines.length || linesFen !== fen || cursor <= 0) return
     const index = cursor - 1
     const played = liveMoveReviews[index]
     if (!played || played.fenAfter !== fen || played.classification || played.evalBeforeWhite === null) return
@@ -294,7 +294,7 @@ export default function App() {
     const loss = Math.max(0,played.color === 'w' ? played.evalBeforeWhite-afterWhite : afterWhite-played.evalBeforeWhite)
     const classification = classifyLiveMoveLoss(loss,!!played.bestMove && played.uci === played.bestMove)
     setLiveMoveReviews((previous)=>previous.map((item,i)=>i===index?{...item,evalAfterWhite:afterWhite,lossCp:loss,classification,depth:top.depth}:item))
-  },[analysis,ready,lines,cursor,liveMoveReviews,fen,settings.engineDepth,chess])
+  },[analysis,ready,lines,linesFen,cursor,liveMoveReviews,fen,settings.engineDepth,chess])
   const fairPlayStats = useMemo(() => {
     if (!analysis) return null
     const summarize = (side: 'w' | 'b') => {
@@ -427,14 +427,19 @@ export default function App() {
       setAiBusy(false)
     }
   }
-  function makeLiveMoveRecord(beforeFen: string, afterFen: string, move: {from:string;to:string;promotion?:string;color:'w'|'b';san:string}, beforeLines: EngineLine[]): LiveMoveReview {
+  function makeLiveMoveRecord(beforeFen: string, afterFen: string, move: {from:string;to:string;promotion?:string;color:'w'|'b';san:string}, beforeLines: EngineLine[], evaluatedFen: string | null): LiveMoveReview {
     const before = new Chess(beforeFen)
+    const top = evaluatedFen === beforeFen
+      ? beforeLines.find((line) => line.multipv === 1) || beforeLines[0]
+      : undefined
+    // A move is only rated when its exact pre-move FEN has a settled engine score.
+    const reliable = top && top.depth >= Math.min(10, settings.engineDepth) ? top : undefined
     return {
       id: uid(), fenBefore: beforeFen, fenAfter: afterFen, san: move.san,
       uci: move.from + move.to + (move.promotion || ''), color: move.color,
       moveNumber: Number(beforeFen.split(' ')[5] || '1'), playedAt: Date.now(),
-      evalBeforeWhite: beforeLines[0] ? engineScoreForWhite(beforeLines[0].score,before.turn()) : null,
-      bestMove: beforeLines[0]?.pv?.[0] || '', depth: beforeLines[0]?.depth,
+      evalBeforeWhite: reliable ? engineScoreForWhite(reliable.score,before.turn()) : null,
+      bestMove: reliable?.pv?.[0] || '', depth: reliable?.depth,
     }
   }
 
@@ -454,11 +459,11 @@ export default function App() {
       const move=game.move({from,to,promotion})
       if(!move) return false
       const afterFen=game.fen()
-      const record=makeLiveMoveRecord(beforeFen,afterFen,move,lines)
+      const record=makeLiveMoveRecord(beforeFen,afterFen,move,lines,linesFen)
       applyFen(afterFen,move.san,record)
       return true
     } catch { return false }
-  },[fen,busy,cursor,lines])
+  },[fen,busy,cursor,lines,linesFen,settings.engineDepth])
 
   function playSan(value: string) {
     const input = value.trim()
@@ -475,7 +480,7 @@ export default function App() {
         : game.move(input)
       if (!move) throw new Error('Illegal move')
       const afterFen = game.fen()
-      const record = makeLiveMoveRecord(fen, afterFen, move, lines)
+      const record = makeLiveMoveRecord(fen, afterFen, move, lines, linesFen)
       applyFen(afterFen, move.san, record)
       setSan('')
       setError('')
@@ -1544,7 +1549,7 @@ export default function App() {
                   const review=liveMoveReviews[index]
                   return <button key={index} type="button" className={'cga-move-row ' + (cursor === index+1 ? 'is-selected' : '')} onClick={() => setCursor(index+1)}>
                     <span className="cga-move-number">{Math.floor(index/2)+1}{index%2===0?'.':'…'}</span><strong>{move}</strong>
-                    {review?.classification ? <ClassificationBadge classification={review.classification} compact /> : <span className="cga-move-review-state" title={review ? 'Stockfish review pending' : 'Not yet evaluated'}>{review ? '…' : '·'}</span>}
+                    {review?.classification ? <ClassificationBadge classification={review.classification} compact /> : <span className="cga-move-review-state" title={review ? (review.evalBeforeWhite === null ? 'Not rated: Stockfish had not finished evaluating the position before this move.' : 'Stockfish is evaluating this move.') : 'Not yet evaluated'}>{review ? (review.evalBeforeWhite === null ? '—' : '…') : '·'}</span>}
                   </button>
                 })}
                 <div className="cga-move-nav"><small>Play moves on the board; CGA rates them after Stockfish evaluates the resulting position.</small></div>

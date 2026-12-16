@@ -16,7 +16,8 @@ export class StockfishEngine {
   private worker: Worker | null = null
   private ready = false
   private pending: Map<string, (value: string) => void> = new Map()
-  private listeners: Set<(lines: EngineLine[]) => void> = new Set()
+  private listeners: Set<(lines: EngineLine[], fen: string | null) => void> = new Set()
+  private currentFen: string | null = null
   private currentLines: EngineLine[] = []
   private activeSearch: ActiveSearch | null = null
   private infiniteSearch: SearchStopHook | null = null
@@ -147,7 +148,7 @@ export class StockfishEngine {
     if (index >= 0) this.currentLines[index] = entry
     else this.currentLines.push(entry)
     this.currentLines.sort((a, b) => a.multipv - b.multipv)
-    this.listeners.forEach((listener) => listener([...this.currentLines]))
+    this.listeners.forEach((listener) => listener([...this.currentLines], this.currentFen))
   }
 
   private send(command: string) {
@@ -242,6 +243,7 @@ export class StockfishEngine {
         }, timeoutMs),
       }
       this.activeSearch = task
+      this.currentFen = fen
       this.send('position fen ' + fen)
       this.send('go depth ' + targetDepth + (timeLimit == null ? '' : ' movetime ' + timeLimit))
     })
@@ -253,6 +255,7 @@ export class StockfishEngine {
     void this.stopActiveSearch().then(() => {
       if (!this.ready || request !== this.infiniteRequest) return
       this.currentLines = []
+      this.currentFen = fen
       this.infiniteSearch = {}
       this.send('position fen ' + fen)
       this.send('go infinite')
@@ -264,7 +267,7 @@ export class StockfishEngine {
     void this.stopActiveSearch()
   }
 
-  onUpdate(callback: (lines: EngineLine[]) => void) {
+  onUpdate(callback: (lines: EngineLine[], fen: string | null) => void) {
     this.listeners.add(callback)
     return () => this.listeners.delete(callback)
   }

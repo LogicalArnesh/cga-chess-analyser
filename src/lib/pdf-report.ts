@@ -14,8 +14,83 @@ const INK: RGB = [22, 48, 70]
 const MUTED: RGB = [87, 112, 134]
 const RED: RGB = [178, 57, 63]
 const AMBER: RGB = [175, 112, 20]
-const GREEN: RGB = [30, 125, 105]
 const WHITE: RGB = [255, 255, 255]
+
+const CYAN: RGB = [25, 156, 190]
+
+function classificationColor(kind: MoveClassification): RGB {
+  if (kind === 'brilliant') return CYAN
+  if (kind === 'great') return [47, 112, 198]
+  if (kind === 'best') return [34, 150, 91]
+  if (kind === 'excellent') return [34, 155, 95]
+  if (kind === 'good') return [105, 155, 48]
+  if (kind === 'book') return MUTED
+  if (kind === 'inaccuracy') return AMBER
+  if (kind === 'mistake') return [198, 111, 32]
+  return RED
+}
+
+function circlePath(cx: number, cy: number, radius: number) {
+  const k = radius * 0.55228475
+  return [
+    (cx + radius) + ' ' + cy + ' m',
+    (cx + radius) + ' ' + (cy + k) + ' ' + (cx + k) + ' ' + (cy + radius) + ' ' + cx + ' ' + (cy + radius) + ' c',
+    (cx - k) + ' ' + (cy + radius) + ' ' + (cx - radius) + ' ' + (cy + k) + ' ' + (cx - radius) + ' ' + cy + ' c',
+    (cx - radius) + ' ' + (cy - k) + ' ' + (cx - k) + ' ' + (cy - radius) + ' ' + cx + ' ' + (cy - radius) + ' c',
+    (cx + k) + ' ' + (cy - radius) + ' ' + (cx + radius) + ' ' + (cy - k) + ' ' + (cx + radius) + ' ' + cy + ' c h',
+  ].join(' ')
+}
+
+/** Draw the same compact review marks used in the board and move explorer, using PDF vector/text primitives. */
+function classificationMark(commands: string[], kind: MoveClassification, x: number, y: number, size = 11) {
+  const ink = classificationColor(kind)
+  const cx = x + size / 2
+  const cy = y + size / 2
+  const line = (path: string, width = 1.35) => commands.push(color(ink) + ' RG ' + width + ' w ' + path + ' S')
+  const fill = (path: string) => commands.push(color(ink) + ' rg ' + path + ' f')
+
+  if (kind === 'brilliant' || kind === 'great' || kind === 'inaccuracy' || kind === 'mistake' || kind === 'blunder') {
+    const mark = kind === 'brilliant' ? '!!' : kind === 'great' ? '!' : kind === 'inaccuracy' ? '?!' : kind === 'mistake' ? '?' : '??'
+    text(commands, mark, x - (mark.length > 1 ? 1 : 0), y + 1, size * (mark.length > 1 ? 0.78 : 0.95), 'F2', ink)
+    return
+  }
+  if (kind === 'good') {
+    fill(circlePath(cx, cy, size * 0.27))
+    return
+  }
+  if (kind === 'best') {
+    const points: string[] = []
+    for (let i = 0; i < 10; i++) {
+      const radius = i % 2 === 0 ? size * 0.48 : size * 0.21
+      const angle = -Math.PI / 2 + i * Math.PI / 5
+      points.push((cx + Math.cos(angle) * radius).toFixed(2) + ' ' + (cy + Math.sin(angle) * radius).toFixed(2))
+    }
+    fill(points[0] + ' m ' + points.slice(1).map((point) => point + ' l').join(' ') + ' h')
+    return
+  }
+  if (kind === 'excellent') {
+    line((x + size * 0.12) + ' ' + (y + size * 0.52) + ' m ' + (x + size * 0.4) + ' ' + (y + size * 0.22) + ' l ' + (x + size * 0.9) + ' ' + (y + size * 0.82) + ' l', 1.8)
+    return
+  }
+  if (kind === 'book') {
+    line(
+      (x + size * 0.1) + ' ' + (y + size * 0.12) + ' m ' +
+      (x + size * 0.48) + ' ' + (y + size * 0.22) + ' l ' +
+      (x + size * 0.48) + ' ' + (y + size * 0.9) + ' l ' +
+      (x + size * 0.1) + ' ' + (y + size * 0.78) + ' l h ' +
+      (x + size * 0.52) + ' ' + (y + size * 0.22) + ' m ' +
+      (x + size * 0.9) + ' ' + (y + size * 0.12) + ' l ' +
+      (x + size * 0.9) + ' ' + (y + size * 0.78) + ' l ' +
+      (x + size * 0.52) + ' ' + (y + size * 0.9) + ' l h',
+      1.05
+    )
+    return
+  }
+  if (kind === 'missed') {
+    line(circlePath(cx, cy, size * 0.45), 1.05)
+    line((cx - size * 0.2) + ' ' + (cy - size * 0.2) + ' m ' + (cx + size * 0.2) + ' ' + (cy + size * 0.2) + ' l ' + (cx - size * 0.2) + ' ' + (cy + size * 0.2) + ' m ' + (cx + size * 0.2) + ' ' + (cy - size * 0.2) + ' l', 1.35)
+  }
+}
 
 function ascii(value: string) {
   return value.normalize('NFKD')
@@ -23,6 +98,13 @@ function ascii(value: string) {
     .replace(/[–—]/g, '-')
     .replace(/[’‘]/g, "'")
     .replace(/[“”]/g, '"')
+    .replace(/[·•]/g, ' | ')
+    .replace(/[→⇒]/g, ' -> ')
+    .replace(/[←⇐]/g, ' <- ')
+    .replace(/[…]/g, '...')
+    .replace(/[✓]/g, 'v')
+    .replace(/[★]/g, '*')
+    .replace(/[⊗]/g, '(x)')
     .replace(/[^\x20-\x7E]/g, '?')
 }
 function escapePdf(value: string) {
@@ -45,11 +127,16 @@ function wrap(value: string, width = 88) {
   const words = ascii(value).split(/\s+/)
   const result: string[] = []
   let row = ''
-  for (const word of words) {
-    if (!word) continue
-    if (!row) row = word
-    else if ((row + ' ' + word).length <= width) row += ' ' + word
-    else { result.push(row); row = word }
+  for (const sourceWord of words) {
+    if (!sourceWord) continue
+    const chunks = sourceWord.length > width
+      ? sourceWord.match(new RegExp('.{1,' + width + '}', 'g')) || [sourceWord]
+      : [sourceWord]
+    for (const word of chunks) {
+      if (!row) row = word
+      else if ((row + ' ' + word).length <= width) row += ' ' + word
+      else { result.push(row); row = word }
+    }
   }
   if (row) result.push(row)
   return result
@@ -93,7 +180,10 @@ function brief(analysis: GameAnalysis) {
   if (blunders + mistakes + inaccuracies === 0) {
     return 'The reviewed game contained no moves classified as blunders, mistakes or inaccuracies by CGA at the selected search settings.'
   }
-  return 'CGA flagged ' + blunders + ' blunder(s), ' + mistakes + ' mistake(s) and ' + inaccuracies + ' inaccuracy/ies. Review the highlighted moments to see where the evaluation shifted most.'
+  const quantity = (count: number, one: string, many: string) => count + ' ' + (count === 1 ? one : many)
+  return 'CGA flagged ' + quantity(blunders, 'blunder', 'blunders') + ', ' +
+    quantity(mistakes, 'mistake', 'mistakes') + ', and ' + quantity(inaccuracies, 'inaccuracy', 'inaccuracies') +
+    '. Review the highlighted moments for the biggest evaluation swings.'
 }
 function header(commands: string[], title: string, page: number, total: number) {
   rect(commands, 0, 744, 612, 48, NAVY)
@@ -115,10 +205,11 @@ function card(commands: string[], x: number, y: number, w: number, label: string
 function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNarrative = '') {
   const commands: string[] = []
   header(commands, 'GAME OVERVIEW', page, total)
-  rect(commands, 38, 616, 536, 76, PALE, [211, 231, 241])
-  text(commands, analysis.white + '  vs  ' + analysis.black, 54, 660, 17, 'F2', NAVY)
-  text(commands, 'RESULT  ' + analysis.result + '     DATE  ' + analysis.date + '     PLY  ' + analysis.moves.length, 54, 638, 8.5, 'F1', MUTED)
-  if (analysis.timeControl) text(commands, 'TIME CONTROL  ' + analysis.timeControl, 54, 622, 7.2, 'F1', MUTED)
+  rect(commands, 38, 596, 536, 96, PALE, [211, 231, 241])
+  wrap(analysis.white + '  vs  ' + analysis.black, 66).slice(0, 2)
+    .forEach((row, index) => text(commands, row, 54, 664 - index * 16, 13.5, 'F2', NAVY))
+  text(commands, 'RESULT  ' + analysis.result + '     DATE  ' + analysis.date + '     PLY  ' + analysis.moves.length, 54, 621, 8.2, 'F1', MUTED)
+  if (analysis.timeControl) text(commands, 'TIME CONTROL  ' + analysis.timeControl, 54, 607, 7.2, 'F1', MUTED)
   card(commands, 38, 520, 258, 'White accuracy', analysis.accuracy.white + '%', 'Average centipawn loss: ' + analysis.averageCentipawnLoss.white)
   card(commands, 314, 520, 260, 'Black accuracy', analysis.accuracy.black + '%', 'Average centipawn loss: ' + analysis.averageCentipawnLoss.black)
   text(commands, 'MOVE QUALITY SUMMARY', 38, 493, 8, 'F2', BLUE)
@@ -128,7 +219,8 @@ function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNar
   for (const kind of kinds) {
     const label = CLASSIFICATION_LABELS[kind]
     rect(commands, x, y, 104, 29, PALE, [218, 234, 243])
-    text(commands, label, x + 7, y + 17, 7.2, 'F2', kind === 'blunder' || kind === 'missed' ? RED : INK)
+    classificationMark(commands, kind, x + 6, y + 8, 10)
+    text(commands, label, x + 21, y + 17, 6.9, 'F2', classificationColor(kind))
     text(commands, String(statsTotal(analysis, kind)), x + 78, y + 9, 12, 'F2', NAVY)
     x += 112
     if (x > 460) { x = 38; y -= 37 }
@@ -157,7 +249,9 @@ function overviewPage(analysis: GameAnalysis, page: number, total: number, aiNar
   }
   if (aiNarrative.trim()) {
     text(commands, 'AI GAME REVIEW', 38, narrativeY, 8, 'F2', BLUE)
-    wrap(aiNarrative.replace(/\s+/g, ' '), 105).slice(0, 3).forEach((row, i) => text(commands, row, 38, narrativeY - 14 - i * 11, 7.1, 'F1', INK))
+    const aiLines = wrap(aiNarrative.replace(/\s+/g, ' '), 105).slice(0, 3)
+    if (aiLines.length === 3 && wrap(aiNarrative.replace(/\s+/g, ' '), 105).length > 3) aiLines[2] += '...'
+    aiLines.forEach((row, i) => text(commands, row, 38, narrativeY - 14 - i * 11, 7.1, 'F1', INK))
   }
   rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
   wrap('Engine alignment and clock speed are review context only. A single PGN cannot establish cheating or intent.', 112)
@@ -183,16 +277,15 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
     const prefix = move.color === 'w' ? move.moveNumber + '.' : move.moveNumber + '...'
     text(commands, prefix, 42, y, 7.1, 'F1', MUTED)
     text(commands, move.san, 88, y, 8, 'F2', NAVY)
-    text(commands, CLASSIFICATION_LABELS[move.classification], 146, y, 6.6, 'F2',
-      move.classification === 'blunder' || move.classification === 'missed' ? RED :
-      move.classification === 'mistake' || move.classification === 'inaccuracy' ? AMBER : GREEN)
+    classificationMark(commands, move.classification, 145, y - 2, 10)
+    text(commands, CLASSIFICATION_LABELS[move.classification], 159, y, 6.3, 'F2', classificationColor(move.classification))
     text(commands, score(move.evalBefore) + ' > ' + score(move.evalAfter), 250, y, 6.9, 'F1', INK)
     const best = move.bestMove ? bestSan(move.fenBefore, move.bestMove) : '-'
     text(commands, best, 366, y, 6.9, 'F1', BLUE)
     const spent = move.elapsedSeconds === undefined ? '-' : formatClockSeconds(move.elapsedSeconds)
     const left = move.clockRemainingSeconds === undefined ? '-' : formatClockSeconds(move.clockRemainingSeconds)
-    const stamp = move.timestamp ? (move.timestamp.includes('T') ? (move.timestamp.split('T')[1] || '').slice(0,8) : move.timestamp.slice(0,8)) : ''
-    text(commands, spent + ' / ' + left + (stamp ? ' · ' + stamp : ''), 468, y, 5.9, 'F1', MUTED)
+    const stamp = move.timestamp ? (move.timestamp.match(/(?:T|\s)(\d{2}:\d{2}(?::\d{2})?)/)?.[1] || move.timestamp.slice(0, 8)) : ''
+    text(commands, spent + ' / ' + left + (stamp ? ' / ' + stamp : ''), 468, y, 5.9, 'F1', MUTED)
   })
   const noteY = 72
   text(commands, 'Move labels are CGA engine-based heuristics; they are not official Chess.com classifications.', 38, noteY, 7, 'F1', MUTED)

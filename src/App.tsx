@@ -63,7 +63,7 @@ function engineScoreForWhite(score: EngineLine['score'] | undefined, sideToMove:
 }
 
 function shortClockTimestamp(value: string) {
-  return value.match(/(?:T|\\s)(\\d{2}:\\d{2}(?::\\d{2})?)/)?.[1] || value.slice(0, 16)
+  return value.match(/(?:T|\s)(\d{2}:\d{2}(?::\d{2})?)/)?.[1] || value.slice(0, 16)
 }
 
 function safeFileName(value: string) {

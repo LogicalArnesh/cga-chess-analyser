@@ -382,11 +382,11 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
   text(commands, 'ENGINE TOP', 366, 690, 6.7, 'F2', MUTED)
   text(commands, 'SPENT / LEFT', 468, 690, 6.7, 'F2', MUTED)
   line(commands, 38, 682, 574, 682, [189, 220, 237], 0.8)
-  const selected = analysis.moves.slice(start, start + 32)
+  const selected = analysis.moves.slice(start, start + 44)
   selected.forEach((move, index) => {
-    const y = 658 - index * 18
+    const y = 658 - index * 13
     const critical = move.classification === 'blunder' || move.classification === 'mistake' || move.classification === 'inaccuracy' || move.classification === 'missed'
-    if (critical) rect(commands, 38, y - 5, 536, 16, move.classification === 'blunder' || move.classification === 'missed' ? [255, 240, 240] : [255, 248, 232])
+    if (critical) rect(commands, 38, y - 4, 536, 12, move.classification === 'blunder' || move.classification === 'missed' ? [255, 240, 240] : [255, 248, 232])
     else if (index % 2 === 0) rect(commands, 38, y - 5, 536, 16, PALE)
     const prefix = move.color === 'w' ? move.moveNumber + '.' : move.moveNumber + '...'
     text(commands, prefix, 42, y, 7.1, 'F1', MUTED)
@@ -406,7 +406,7 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
   return commands.join('\n')
 }
 function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
-  const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 32))
+  const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 44))
   const aiLines = aiNarrative.trim()
     ? aiNarrative.replace(/\r/g, '').split('\n').reduce((total, paragraph) => total + (paragraph.trim() ? wrap(paragraph.trim(), 104).length : 1), 0)
     : 0

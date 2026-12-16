@@ -9,6 +9,7 @@ import { Chess } from 'chess.js'
 const temp = await mkdtemp(join(tmpdir(), 'cga-report-test-'))
 const analysisBundle = join(temp, 'analysis.mjs')
 const pdfBundle = join(temp, 'pdf-report.mjs')
+const storageBundle = join(temp, 'storage.mjs')
 
 await build({
   entryPoints: [resolve('src/lib/analysis.ts')],
@@ -25,10 +26,17 @@ await build({
   platform: 'node',
   format: 'esm',
   target: 'node22',
+})\nawait build({
+  entryPoints: [resolve('src/lib/storage.ts')],
+  outfile: storageBundle,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
 })
 
 const { classifyLiveMoveLoss } = await import(pathToFileURL(analysisBundle).href)
-const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
+const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)\n\nconst storageData = new Map()\nglobalThis.localStorage = {\n  getItem: (key) => storageData.has(key) ? storageData.get(key) : null,\n  setItem: (key, value) => storageData.set(key, String(value)),\n  removeItem: (key) => storageData.delete(key),\n}\nconst { loadAiMemory, saveAiMemory, loadActiveGameId, saveActiveGameId, deleteAiMemory } = await import(pathToFileURL(storageBundle).href)
 
 // A move which matches Stockfish's top choice must not be demoted by score drift
 // between two independent searches. A non-best move with the same loss is still
@@ -126,4 +134,24 @@ if (output) {
   await writeFile(resolve(output), bytes)
   console.log('PDF smoke fixture written to ' + resolve(output))
 }
-console.log('Analysis classification and multi-page PDF tests passed.')
+
+const exchange = {
+  id: 'coach-1',
+  question: 'Why was this move inaccurate?',
+  answer: 'The position after the move allows a tactical reply.',
+  meta: 'Answered by test-provider / test-model',
+  fen: '8/8/8/8/8/8/8/8 w - - 0 1',
+  selectedMove: 'e4',
+  createdAt: 1797400000000,
+}
+assert.equal(saveAiMemory('game-123', { coachHistory: [exchange], gameReport: 'Full AI report', gameReportMeta: 'Test model' }), true)
+const restoredMemory = loadAiMemory('game-123')
+assert.equal(restoredMemory.coachHistory.length, 1, 'AI coach history must be restored from local storage')
+assert.equal(restoredMemory.coachHistory[0].answer, exchange.answer)
+assert.equal(restoredMemory.gameReport, 'Full AI report', 'Generated AI report must survive reload')
+assert.equal(restoredMemory.gameReportMeta, 'Test model')
+saveActiveGameId('game-123')
+assert.equal(loadActiveGameId(), 'game-123', 'Last active game ID must survive reload')
+deleteAiMemory('game-123')
+assert.equal(loadAiMemory('game-123').coachHistory.length, 0, 'Deleting a game should clear its saved AI memory')
+\nconsole.log('Analysis classification and multi-page PDF tests passed.')

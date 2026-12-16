@@ -510,7 +510,7 @@ export default function App() {
     setMoveSans((previous) => [...previous.slice(0,cursor),sanMove])
     setCursor(cursor+1)
     if(record) setLiveMoveReviews((previous) => [...previous.slice(0,cursor),record])
-    setAnalysis(null); setReviewIdx(-1); setAiReport('')
+    setAnalysis(null); setReviewIdx(-1)
   }
 
   const onPieceMove = useCallback((from: Square,to: Square,promotion:'q'|'r'|'b'|'n'='q') => {
@@ -1477,8 +1477,8 @@ export default function App() {
 
               <div className="cga-report-actions">
                 <button className="cga-button" type="button" onClick={() => downloadPgn(analysis, true)}>Download annotated PGN</button>
-                <button className="cga-button" type="button" onClick={() => downloadJson(analysis)}>Download JSON report</button>
-                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis, aiReport)}>Download premium PDF</button>
+                <button className="cga-button" type="button" onClick={() => downloadJson(analysis, { coachHistory: aiHistory, gameReport: aiReport, gameReportMeta: aiReportMeta })}>Download JSON + AI report</button>
+                <button className="cga-button cga-button-primary" type="button" onClick={() => downloadPdf(analysis, aiReport, aiReportMeta)}>Download premium PDF</button>
               </div>
 
               <div className="cga-email-card">

@@ -30,5 +30,19 @@ jobs:
       - name: Test Chess.com PGN and FEN import
         run: npm run test:import
 
+      - name: Test live move classification and PDF reports
+        run: npm run test:reports
+        env:
+          CGA_PDF_TEST_OUTPUT: artifacts/CGA-report-test.pdf
+
+      - name: Upload PDF report smoke fixture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cga-pdf-report-smoke
+          path: artifacts/CGA-report-test.pdf
+          if-no-files-found: ignore
+
+
       - name: Type-check and build
         run: npm run build

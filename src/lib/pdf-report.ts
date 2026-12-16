@@ -14,7 +14,6 @@ const INK: RGB = [22, 48, 70]
 const MUTED: RGB = [87, 112, 134]
 const RED: RGB = [178, 57, 63]
 const AMBER: RGB = [175, 112, 20]
-const GREEN: RGB = [30, 125, 105]
 const WHITE: RGB = [255, 255, 255]
 
 const CYAN: RGB = [25, 156, 190]

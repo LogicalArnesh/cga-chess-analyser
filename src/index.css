@@ -192,10 +192,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .cga-classification-chip { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 7px 6px; border: 1px solid var(--line-soft); border-radius: 7px; background: rgba(4,9,6,.18); }
 .cga-classification-chip strong { color: #e2ebe1; font-size: 10px; }
 .cga-classification-chip > span:last-child { min-width: 0; overflow: hidden; color: var(--muted); font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
-.cga-classification-badge { min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 6px; border: 1px solid; border-radius: 6px; font-size: 8px; font-weight: 900; line-height: 1.25; white-space: nowrap; }
-.cga-classification-icon { display: inline-grid; min-width: 12px; place-items: center; font-family: "Segoe UI Symbol", "Noto Sans Symbols", sans-serif; font-size: 12px; line-height: 1; }
-.cga-classification-badge.is-compact { width: 20px; height: 20px; padding: 0; border-color: transparent !important; background: transparent !important; }
-.cga-classification-badge.is-compact .cga-classification-icon { font-size: 15px; }
+.cga-classification-badge { min-width: 0; min-height: 22px; display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 4px; padding: 3px 6px; border: 1px solid; border-radius: 6px; font-size: 8px; font-weight: 900; line-height: 1.25; white-space: nowrap; vertical-align: middle; }
+.cga-classification-icon { display: block; flex: 0 0 auto; width: 15px; height: 15px; line-height: 1; }
+.cga-classification-icon svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cga-classification-badge.is-compact { width: 24px; height: 24px; min-height: 24px; padding: 0; border-color: transparent !important; border-radius: 50%; background: transparent !important; }
+.cga-classification-badge.is-compact .cga-classification-icon { width: 19px; height: 19px; }
 .cga-move-row .cga-classification-badge { justify-self: end; font-size: 7px; }
 .cga-ai-panel { display: flex; flex-direction: column; gap: 8px; }
 .cga-ai-panel .cga-panel-heading { margin-bottom: 0; }
@@ -231,7 +232,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .cga-engine-line code { overflow: hidden; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .cga-moves-panel { padding-bottom: 11px; }
 .cga-move-list { display: flex; flex-direction: column; gap: 3px; max-height: 420px; overflow: auto; padding-right: 2px; }
-.cga-move-row { min-height: 31px; display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 7px; padding: 4px 7px; border: 1px solid transparent; border-radius: 7px; color: #cbd7cb; background: transparent; cursor: pointer; text-align: left; }
+.cga-move-row { min-height: 31px; display: grid; grid-template-columns: 34px minmax(0,1fr) 24px; align-items: center; gap: 7px; padding: 4px 7px; border: 1px solid transparent; border-radius: 7px; color: #cbd7cb; background: transparent; cursor: pointer; text-align: left; }
+.cga-move-row > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cga-move-row:hover { background: rgba(42,59,45,.5); }
 .cga-move-row.is-selected { border-color: rgba(112,209,244,.26); color: #ecf8e6; background: rgba(112,209,244,.09); }
 .cga-move-number { color: var(--muted-2); font-family: ui-monospace, monospace; font-size: 8px; }
@@ -439,11 +441,10 @@ body { background: #061525; }
 
 /* Live review and clock-aware reports, consistent with the crystal-blue board. */
 .cga-square-marker {
-  position: absolute; z-index: 4; top: 3px; right: 2px; max-width: 94%;
-  padding: 2px 4px; border-radius: 4px; color: #fff;
-  font-size: clamp(6px,.7vw,8px); font-weight: 950; letter-spacing: .015em;
-  line-height: 1.25; text-transform: uppercase; pointer-events: none;
-  box-shadow: 0 2px 7px rgba(0,0,0,.45); background: #a96a17;
+  position:absolute; z-index:4; top:2px; right:2px; width:25px; height:25px;
+  display:grid; place-items:center; padding:0; border:1px solid rgba(255,255,255,.28);
+  border-radius:50%; pointer-events:none; box-shadow:0 2px 7px rgba(0,0,0,.45);
+  background:rgba(5,18,29,.92);
 }
 .cga-square-marker.is-danger { background: #bd3542; }
 .cga-square-marker.is-warning { background: #b87518; }
@@ -460,7 +461,8 @@ body { background: #061525; }
 .cga-live-feedback-head > strong { color:#a6e9ff; font-size:7px; letter-spacing:.14em; }
 .cga-live-feedback > span { color:#f0f9fe; font:700 12px ui-monospace,monospace; }
 .cga-live-feedback > small { color:#a4c5d7; font-size:8px; }
-.cga-move-clock { grid-column: 1/-1; color:#88aec4; font-size:7px; }
+.cga-move-clock { grid-column: 1/-1; min-width:0; overflow:hidden; color:#88aec4; font-size:7px; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
+.cga-move-review-state { justify-self:end; width:24px; color:#88aec4; font-size:15px; font-weight:800; line-height:1; text-align:center; }
 .cga-clock-review-card {
   margin: 14px 0; padding: 13px; border:1px solid rgba(125,199,229,.22);
   border-radius:11px; background:linear-gradient(145deg,rgba(21,69,99,.28),rgba(8,31,52,.5));

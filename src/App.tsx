@@ -6,6 +6,7 @@ import { analyseGame, classifyLiveMoveLoss, formatEval } from './lib/analysis'
 import {
   deleteAnalysis,
   deleteGame,
+  deleteAiMemory,
   defaultSettings,
   loadAnalyses,
   loadSavedGames,
@@ -699,6 +700,8 @@ export default function App() {
 
   function removeSavedGame(id: string) {
     deleteGame(id)
+    deleteAiMemory(id)
+    if (gameId === id) setGameId(uid())
     setSavedGames(loadSavedGames())
     showToast('Saved game removed')
   }
@@ -908,7 +911,7 @@ export default function App() {
   async function generateAiReport() {
     if (!analysis) return
     const providers = providerPayload()
-    if (!providers.length && !(adminAuthenticated && savedAiKeys.length)) { setAiReport('Unlock the CGA admin vault and add a provider key, or enter a temporary key above.'); return }
+    if (!providers.length && !(adminAuthenticated && savedAiKeys.length)) { setAiReportError('Unlock the CGA admin vault and add a provider key, or validate a temporary key above.'); return }
     setAiReportBusy(true)
     setAiReportError('')
     try {
@@ -953,7 +956,7 @@ export default function App() {
     if (!emailReady || !emailTo.trim()) { setEmailStatus('Check the server email connection and enter a recipient email first.'); return }
     setEmailBusy(true); setEmailStatus('Preparing the branded PDF and sending through the configured mail service…')
     try {
-      const bytes = new Uint8Array(await buildAnalysisPdf(analysis, aiReport).arrayBuffer())
+      const bytes = new Uint8Array(await buildAnalysisPdf(analysis, aiReport, aiReportMeta).arrayBuffer())
       let binary = ''
       const size = 0x8000
       for(let offset=0;offset<bytes.length;offset+=size) binary += String.fromCharCode(...bytes.subarray(offset,offset+size))

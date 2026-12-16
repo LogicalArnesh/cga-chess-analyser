@@ -112,7 +112,7 @@ export const CLASSIFICATION_LABELS: Record<MoveClassification, string> = {
 }
 
 export const CLASSIFICATION_COLORS: Record<MoveClassification, string> = {
-  brilliant: '#a855f7',
+  brilliant: '#36c5e7',
   great: '#3b82f6',
   best: '#22c55e',
   excellent: '#16a34a',

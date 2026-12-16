@@ -62,6 +62,10 @@ function engineScoreForWhite(score: EngineLine['score'] | undefined, sideToMove:
   return value
 }
 
+function shortClockTimestamp(value: string) {
+  return value.match(/(?:T|\s)(\d{2}:\d{2}(?::\d{2})?)/)?.[1] || value.slice(0, 16)
+}
+
 function safeFileName(value: string) {
   return value.trim().replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || 'CGA-game'
 }
@@ -269,12 +273,12 @@ export default function App() {
     if (currentMove) {
       const tone = currentMove.classification === 'blunder' || currentMove.classification === 'missed' ? 'danger' as const
         : currentMove.classification === 'mistake' || currentMove.classification === 'inaccuracy' ? 'warning' as const : 'good' as const
-      return currentMove.uci.length >= 4 ? [{ square: currentMove.uci.slice(2, 4), label: CLASSIFICATION_LABELS[currentMove.classification].toUpperCase(), tone }] : []
+      return currentMove.uci.length >= 4 ? [{ square: currentMove.uci.slice(2, 4), classification: currentMove.classification, tone }] : []
     }
     if (liveMoveFeedback?.classification) {
       const kind = liveMoveFeedback.classification
       const tone = kind === 'blunder' || kind === 'missed' ? 'danger' as const : kind === 'mistake' || kind === 'inaccuracy' ? 'warning' as const : 'good' as const
-      return [{ square: liveMoveFeedback.uci.slice(2, 4), label: CLASSIFICATION_LABELS[kind].toUpperCase(), tone }]
+      return [{ square: liveMoveFeedback.uci.slice(2, 4), classification: kind, tone }]
     }
     return []
   }, [currentMove, liveMoveFeedback])
@@ -1523,8 +1527,8 @@ export default function App() {
                     >
                       <span className="cga-move-number">{move.moveNumber}{move.color === 'w' ? '.' : '…'}</span>
                       <strong>{move.san}</strong>
-                      <ClassificationBadge classification={move.classification} />
-                      {(move.elapsedSeconds !== undefined || move.clockRemainingSeconds !== undefined || move.timestamp) && <small className="cga-move-clock">{move.elapsedSeconds !== undefined ? 'spent ' + formatClockSeconds(move.elapsedSeconds) : ''}{move.clockRemainingSeconds !== undefined ? ' · left ' + formatClockSeconds(move.clockRemainingSeconds) : ''}{move.timestamp ? ' · ' + move.timestamp : ''}</small>}
+                      <ClassificationBadge classification={move.classification} compact />
+                      {(move.elapsedSeconds !== undefined || move.clockRemainingSeconds !== undefined || move.timestamp) && <small className="cga-move-clock" title={[move.elapsedSeconds !== undefined ? 'Spent ' + formatClockSeconds(move.elapsedSeconds) : '', move.clockRemainingSeconds !== undefined ? 'Clock left ' + formatClockSeconds(move.clockRemainingSeconds) : '', move.timestamp || ''].filter(Boolean).join(' · ')}>{move.elapsedSeconds !== undefined ? 'spent ' + formatClockSeconds(move.elapsedSeconds) : ''}{move.clockRemainingSeconds !== undefined ? ' · left ' + formatClockSeconds(move.clockRemainingSeconds) : ''}{move.timestamp ? ' · ' + shortClockTimestamp(move.timestamp) : ''}</small>}
                     </button>
                   ))}
                 </div>
@@ -1540,7 +1544,7 @@ export default function App() {
                   const review=liveMoveReviews[index]
                   return <button key={index} type="button" className={'cga-move-row ' + (cursor === index+1 ? 'is-selected' : '')} onClick={() => setCursor(index+1)}>
                     <span className="cga-move-number">{Math.floor(index/2)+1}{index%2===0?'.':'…'}</span><strong>{move}</strong>
-                    {review?.classification ? <ClassificationBadge classification={review.classification}/> : <small>{review ? 'ENGINE REVIEW PENDING' : 'UNREVIEWED'}</small>}
+                    {review?.classification ? <ClassificationBadge classification={review.classification} compact /> : <span className="cga-move-review-state" title={review ? 'Stockfish review pending' : 'Not yet evaluated'}>{review ? '…' : '·'}</span>}
                   </button>
                 })}
                 <div className="cga-move-nav"><small>Play moves on the board; CGA rates them after Stockfish evaluates the resulting position.</small></div>

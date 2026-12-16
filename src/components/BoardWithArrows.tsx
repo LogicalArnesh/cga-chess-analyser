@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Chess, type Square } from 'chess.js'
 import type { BoardTheme, PieceSet } from '../lib/storage'
+import type { MoveClassification } from '../types/chess'
+import { ClassificationBadge } from './ClassificationBadge'
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const
 
@@ -16,7 +18,7 @@ export type Arrow = { from: string; to: string; color?: string }
 
 type Promotion = { from: string; to: string; color: 'w' | 'b' }
 
-type BoardSquareMarker = { square: string; label: string; tone?: 'good' | 'warning' | 'danger' }
+type BoardSquareMarker = { square: string; classification: MoveClassification; tone?: 'good' | 'warning' | 'danger' }
 
 type Props = {
   fen: string
@@ -260,6 +262,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
           const isLastMove = !!lastMove && (lastMove.from === square || lastMove.to === square)
           const isSelected = selected === square
           const isLegalTarget = legalTargets.has(square)
+          const marker = markerBySquare.get(square)
 
           return (
             <button
@@ -290,7 +293,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
               {isLegalTarget && !piece && <span className="cga-legal-dot" />}
               {isLegalTarget && !!piece && <span className="cga-legal-capture" />}
               {piece && <PieceArtwork piece={piece} pieceSet={pieceSet} />}
-              {markerBySquare.has(square) && <span className={'cga-square-marker is-' + (markerBySquare.get(square)?.tone || 'warning')}>{markerBySquare.get(square)?.label}</span>}
+              {marker && <span className={'cga-square-marker is-' + (marker.tone || 'warning')}><ClassificationBadge classification={marker.classification} compact /></span>}
               {fileIndex === 0 && (
                 <span className="cga-coordinate cga-rank" style={{ color: dark ? palette.light : palette.dark }}>{rank}</span>
               )}

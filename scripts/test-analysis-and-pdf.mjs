@@ -39,7 +39,14 @@ await build({
 const { classifyLiveMoveLoss } = await import(pathToFileURL(analysisBundle).href)
 const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
 
-const storageData = new Map()\nglobalThis.localStorage = {\n  getItem: (key) => storageData.has(key) ? storageData.get(key) : null,\n  setItem: (key, value) => storageData.set(key, String(value)),\n  removeItem: (key) => storageData.delete(key),\n}\nconst { loadAiMemory, saveAiMemory, loadActiveGameId, saveActiveGameId, deleteAiMemory } = await import(pathToFileURL(storageBundle).href)
+const { buildAnalysisPdf } = await import(pathToFileURL(pdfBundle).href)
+const storageData = new Map()
+globalThis.localStorage = {
+  getItem: (key) => storageData.has(key) ? storageData.get(key) : null,
+  setItem: (key, value) => storageData.set(key, String(value)),
+  removeItem: (key) => storageData.delete(key),
+}
+const { loadAiMemory, saveAiMemory, loadActiveGameId, saveActiveGameId, deleteAiMemory } = await import(pathToFileURL(storageBundle).href)
 
 // A move which matches Stockfish's top choice must not be demoted by score drift
 // between two independent searches. A non-best move with the same loss is still

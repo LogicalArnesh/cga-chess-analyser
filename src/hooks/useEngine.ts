@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { getEngine, type StockfishEngine } from '../lib/engine'
 import type { EngineBuild, EngineLine, EngineSettings } from '../types/chess'
 
-export function useEngine(settings?: Partial<EngineSettings>) {
+export function useEngine(settings?: Partial<EngineSettings>, enabled = true) {
   const engineRef = useRef<StockfishEngine | null>(null)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
@@ -16,6 +16,15 @@ export function useEngine(settings?: Partial<EngineSettings>) {
 
   useEffect(() => {
     let active = true
+    if (!enabled) {
+      engineRef.current = null
+      setReady(false)
+      setError('')
+      setLines([])
+      setLinesFen(null)
+      setAnalysing(false)
+      return () => { active = false }
+    }
     setReady(false)
     setError('')
     setLines([])
@@ -86,7 +95,7 @@ export function useEngine(settings?: Partial<EngineSettings>) {
     }
     // The engine is a shared singleton; initialization runs once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engineBuild])
+  }, [engineBuild, enabled])
 
   useEffect(() => {
     if (ready && settings) engineRef.current?.applySettings(settings)

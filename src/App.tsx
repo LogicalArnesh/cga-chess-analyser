@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
+import { PublicPages, type SitePage } from './components/PublicPages'
 import { useEngine } from './hooks/useEngine'
 import { analyseGame, classifyLiveMoveLoss, formatEval } from './lib/analysis'
 import {
@@ -123,6 +124,7 @@ function buildPgn(sans: string[], white: string, black: string, result: string, 
 }
 
 export default function App() {
+  const [activePage, setActivePage] = useState<SitePage>('home')
   const [settings, setSettings] = useState<AppSettings>(() => {
     try { return loadSettings() } catch { return defaultSettings }
   })
@@ -135,7 +137,7 @@ export default function App() {
     }),
     [settings.engineDepth, settings.multipv, settings.engineBuild],
   )
-  const { ready, error: engineError, lines, linesFen, analysing, startInfinite, stop } = useEngine(engineSettings)
+  const { ready, error: engineError, lines, linesFen, analysing, startInfinite, stop } = useEngine(engineSettings, activePage === 'studio')
 
   const [history, setHistory] = useState<string[]>([START])
   const [moveSans, setMoveSans] = useState<string[]>([])
@@ -1121,6 +1123,20 @@ export default function App() {
           </div>
         </div>
 
+        <nav className="cga-main-nav" aria-label="Primary navigation">
+          {([
+            ['home', 'Home'],
+            ['studio', 'Analyzer'],
+            ['guides', 'Guides'],
+            ['games', 'Classic games'],
+            ['glossary', 'Glossary'],
+            ['about', 'About'],
+          ] as const).map(([page, label]) => (
+            <button key={page} type="button" className={activePage === page ? 'is-active' : ''} aria-current={activePage === page ? 'page' : undefined} onClick={() => setActivePage(page)}>{label}</button>
+          ))}
+        </nav>
+
+        {activePage === 'studio' && (
         <div className="cga-engine-status" title={engineError || 'Local Stockfish analysis engine'}>
           <span className={'cga-status-dot ' + (ready ? 'is-ready' : engineError ? 'has-error' : '')} />
           <span>
@@ -1135,12 +1151,19 @@ export default function App() {
           <span className="cga-status-divider">/</span>
           <span className="cga-status-muted">LOCAL ANALYSIS</span>
         </div>
+        )}
 
+        {activePage === 'studio' ? (
         <div className="cga-header-actions">
           <button className="cga-button cga-button-quiet" type="button" onClick={() => setSettingsOpen(true)}>Settings</button>
           <button className="cga-button cga-button-quiet cga-hide-small" type="button" onClick={() => fileInputRef.current?.click()}>Import PGN</button>
           <button className="cga-button cga-button-primary" type="button" onClick={saveCurrentGame}>Save game</button>
         </div>
+        ) : (
+          <div className="cga-header-actions">
+            <button className="cga-button cga-button-primary" type="button" onClick={() => setActivePage('studio')}>Open studio <span aria-hidden="true">→</span></button>
+          </div>
+        )}
       </header>
 
       <input
@@ -1151,6 +1174,7 @@ export default function App() {
         onChange={(event) => importFile(event.target.files?.[0])}
       />
 
+{activePage === 'studio' ? (
       <main className="cga-workspace">
         <aside className="cga-sidebar cga-sidebar-left">
           <section className="cga-panel">
@@ -1674,6 +1698,9 @@ export default function App() {
           </section>
         </aside>
       </main>
+      ) : (
+        <PublicPages page={activePage} onNavigate={setActivePage} />
+      )}
 
       {settingsOpen && (
         <div className="cga-modal-backdrop" role="presentation" onClick={() => setSettingsOpen(false)}>
@@ -1843,7 +1870,7 @@ export default function App() {
       )}
 
       {toast && <div className="cga-toast" role="status">{toast}</div>}
-      <div className="cga-attribution">CGA Chess Studio / CGA Analyser by Arnesh · Copyright © 2026 Arnesh. All rights reserved.</div>
+      {activePage === 'studio' && <div className="cga-attribution">CGA Chess Studio / CGA Analyser by Arnesh · Copyright © 2026 Arnesh. All rights reserved.</div>}
     </div>
   )
 }

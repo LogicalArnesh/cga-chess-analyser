@@ -10,7 +10,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "postinstall": "node scripts/copy-stockfish.mjs",
-    "test:import": "node scripts/test-chess-import.mjs",
+    "test:import": "node scripts/test-chess-import.mjs && node scripts/test-chesscom-pagination.mjs",
     "check:engine-assets": "node scripts/check-stockfish-assets.mjs",
     "test:reports": "node scripts/test-analysis-and-pdf.mjs"
   },

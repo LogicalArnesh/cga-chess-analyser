@@ -192,3 +192,20 @@
   .cga-games-cta,.cga-about-cta{align-items:flex-start;flex-direction:column;padding:21px}
   .cga-guide-article{padding:22px}
 }
+
+/* Public Chess.com username importer */
+.cga-chesscom-import{display:flex;flex-direction:column;gap:9px;margin:13px 0;padding:12px;border:1px solid rgba(112,209,244,.2);border-radius:10px;background:linear-gradient(145deg,rgba(24,77,108,.2),rgba(4,23,40,.35))}
+.cga-chesscom-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cga-chesscom-heading strong{color:#def3fc;font-size:10px;font-weight:850}
+.cga-chesscom-heading>span{color:#7ccbe7;font-size:7px;font-weight:900;letter-spacing:.13em}
+.cga-chesscom-search{align-items:stretch;gap:6px}
+.cga-chesscom-search .cga-field{min-width:0;flex:1}
+.cga-chesscom-search .cga-button{flex:0 0 auto;min-height:34px;padding:0 10px;font-size:9px}
+.cga-chesscom-profile{display:flex;flex-wrap:wrap;align-items:center;gap:5px 9px;padding:8px 9px;border:1px solid rgba(112,209,244,.13);border-radius:7px;background:rgba(64,155,195,.06)}
+.cga-chesscom-profile strong{color:#dff5ff;font-size:9px}
+.cga-chesscom-profile span{color:#87a9bb;font-size:8px}
+.cga-chesscom-profile span:last-child{margin-left:auto}
+.cga-chesscom-analyse{width:100%;min-height:36px;font-size:9px}
+.cga-chesscom-footnote{color:#6f93a8;font-size:8px;line-height:1.55}
+.cga-import-manual-label{margin:8px 0 4px;color:#7c9caf;font-size:7px;font-weight:900;letter-spacing:.15em}
+@media(max-width:600px){.cga-chesscom-search{display:flex}.cga-chesscom-search .cga-button{padding-inline:8px}.cga-chesscom-profile span:last-child{margin-left:0}}

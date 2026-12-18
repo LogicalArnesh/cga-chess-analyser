@@ -208,6 +208,10 @@ export default function App() {
   const [chessComSelectedGameId, setChessComSelectedGameId] = useState('')
   const [chessComLoading, setChessComLoading] = useState(false)
   const [chessComError, setChessComError] = useState('')
+  const [chessComTotalGames, setChessComTotalGames] = useState(0)
+  const [chessComNextOffset, setChessComNextOffset] = useState<number | null>(null)
+  const [chessComLoadingMore, setChessComLoadingMore] = useState(false)
+  const chessComRequestIdRef = useRef(0)
 
   const chessComSelectedGame = chessComGames.find((game) => game.id === chessComSelectedGameId) || null
   const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
@@ -1005,36 +1009,91 @@ export default function App() {
     } finally { setEmailBusy(false) }
   }
 
-  async function loadChessComMonth(year: number, month: number, username = chessComUsername.trim()) {
+  async function loadChessComMonth(year: number, month: number, username = chessComUsername.trim(), requestId?: number) {
     if (!username) return
+    const activeRequest = requestId ?? ++chessComRequestIdRef.current
     setChessComLoading(true)
+    setChessComLoadingMore(false)
     setChessComError('')
     setChessComGames([])
     setChessComSelectedGameId('')
+    setChessComTotalGames(0)
+    setChessComNextOffset(null)
     try {
       const params = new URLSearchParams({
         action: 'games',
         username,
         year: String(year),
         month: String(month),
+        offset: '0',
       })
       const response = await fetch('/api/chess-com-username?' + params.toString())
       const payload = await response.json().catch(() => ({})) as {
-        games?: ChessComImportedGame[]; totalGames?: number; returnedGames?: number; error?: string
+        games?: ChessComImportedGame[]
+        totalGames?: number
+        returnedGames?: number
+        nextOffset?: number | null
+        error?: string
       }
+      if (activeRequest !== chessComRequestIdRef.current) return
       if (!response.ok) throw new Error(payload.error || 'Could not load this Chess.com archive.')
       const games = Array.isArray(payload.games) ? payload.games.filter((game) => !!game.pgn) : []
       setChessComGames(games)
       setChessComSelectedGameId(games[0]?.id || '')
+      setChessComTotalGames(Number(payload.totalGames) || games.length)
+      setChessComNextOffset(typeof payload.nextOffset === 'number' ? payload.nextOffset : null)
       if (!games.length) {
         setChessComError('No standard chess PGNs were available in this monthly archive.')
       } else {
-        showToast('Loaded ' + games.length + ' public games from ' + year + '/' + String(month).padStart(2, '0'))
+        showToast('Loaded ' + games.length + ' of ' + (Number(payload.totalGames) || games.length) + ' public games from ' + year + '/' + String(month).padStart(2, '0'))
       }
     } catch (reason) {
-      setChessComError(reason instanceof Error ? reason.message : 'Chess.com games could not be loaded.')
+      if (activeRequest === chessComRequestIdRef.current) {
+        setChessComError(reason instanceof Error ? reason.message : 'Chess.com games could not be loaded.')
+      }
     } finally {
-      setChessComLoading(false)
+      if (activeRequest === chessComRequestIdRef.current) setChessComLoading(false)
+    }
+  }
+
+  async function loadMoreChessComGames() {
+    if (chessComLoading || chessComLoadingMore || chessComNextOffset === null || !chessComProfile) return
+    const [year, month] = chessComArchiveMonth.split('-').map(Number)
+    if (!Number.isInteger(year) || !Number.isInteger(month)) return
+    const activeRequest = ++chessComRequestIdRef.current
+    setChessComLoadingMore(true)
+    setChessComError('')
+    try {
+      const params = new URLSearchParams({
+        action: 'games',
+        username: chessComProfile.username,
+        year: String(year),
+        month: String(month),
+        offset: String(chessComNextOffset),
+      })
+      const response = await fetch('/api/chess-com-username?' + params.toString())
+      const payload = await response.json().catch(() => ({})) as {
+        games?: ChessComImportedGame[]
+        totalGames?: number
+        nextOffset?: number | null
+        error?: string
+      }
+      if (activeRequest !== chessComRequestIdRef.current) return
+      if (!response.ok) throw new Error(payload.error || 'Could not load more Chess.com matches.')
+      const games = Array.isArray(payload.games) ? payload.games.filter((game) => !!game.pgn) : []
+      setChessComGames((current) => {
+        const existing = new Set(current.map((game) => game.id))
+        return [...current, ...games.filter((game) => !existing.has(game.id))]
+      })
+      setChessComTotalGames(Number(payload.totalGames) || chessComTotalGames)
+      setChessComNextOffset(typeof payload.nextOffset === 'number' ? payload.nextOffset : null)
+      showToast('Loaded ' + games.length + ' more matches')
+    } catch (reason) {
+      if (activeRequest === chessComRequestIdRef.current) {
+        setChessComError(reason instanceof Error ? reason.message : 'More Chess.com matches could not be loaded.')
+      }
+    } finally {
+      if (activeRequest === chessComRequestIdRef.current) setChessComLoadingMore(false)
     }
   }
 
@@ -1044,12 +1103,17 @@ export default function App() {
       setChessComError('Enter a Chess.com username first.')
       return
     }
+    const activeRequest = ++chessComRequestIdRef.current
     setChessComLoading(true)
+    setChessComLoadingMore(false)
     setChessComError('')
     setChessComProfile(null)
     setChessComArchives([])
     setChessComGames([])
     setChessComSelectedGameId('')
+    setChessComTotalGames(0)
+    setChessComNextOffset(null)
+    setChessComArchiveMonth('')
     try {
       const params = new URLSearchParams({ action: 'archives', username })
       const response = await fetch('/api/chess-com-username?' + params.toString())
@@ -1059,6 +1123,7 @@ export default function App() {
         message?: string
         error?: string
       }
+      if (activeRequest !== chessComRequestIdRef.current) return
       if (!response.ok) throw new Error(payload.error || 'Could not find that Chess.com player.')
       const archives = Array.isArray(payload.archives) ? payload.archives : []
       setChessComProfile({
@@ -1074,12 +1139,13 @@ export default function App() {
       const latest = archives[0]
       const archiveKey = latest.year + '-' + String(latest.month).padStart(2, '0')
       setChessComArchiveMonth(archiveKey)
-      setChessComLoading(false)
-      await loadChessComMonth(latest.year, latest.month, username)
+      await loadChessComMonth(latest.year, latest.month, username, activeRequest)
     } catch (reason) {
-      setChessComError(reason instanceof Error ? reason.message : 'Chess.com username lookup failed.')
+      if (activeRequest === chessComRequestIdRef.current) {
+        setChessComError(reason instanceof Error ? reason.message : 'Chess.com username lookup failed.')
+      }
     } finally {
-      setChessComLoading(false)
+      if (activeRequest === chessComRequestIdRef.current) setChessComLoading(false)
     }
   }
 
@@ -1310,7 +1376,22 @@ export default function App() {
                 <input
                   className="cga-field"
                   value={chessComUsername}
-                  onChange={(event) => setChessComUsername(event.target.value)}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value.trim().toLowerCase() !== chessComUsername.trim().toLowerCase()) {
+                      chessComRequestIdRef.current += 1
+                      setChessComProfile(null)
+                      setChessComArchives([])
+                      setChessComArchiveMonth('')
+                      setChessComGames([])
+                      setChessComSelectedGameId('')
+                      setChessComTotalGames(0)
+                      setChessComNextOffset(null)
+                      setChessComLoading(false)
+                      setChessComLoadingMore(false)
+                    }
+                    setChessComUsername(value)
+                  }}
                   placeholder="Enter a Chess.com username"
                   maxLength={30}
                   autoComplete="off"
@@ -1351,7 +1432,7 @@ export default function App() {
               {chessComGames.length > 0 && (
                 <>
                   <label className="cga-field-label">
-                    Choose a game ({chessComGames.length} loaded)
+                    Choose a match ({chessComGames.length} of {chessComTotalGames || chessComGames.length} loaded)
                     <select
                       className="cga-field"
                       value={chessComSelectedGameId}
@@ -1369,6 +1450,16 @@ export default function App() {
                       })}
                     </select>
                   </label>
+                  {chessComNextOffset !== null && (
+                    <button
+                      className="cga-button cga-button-quiet cga-chesscom-analyse"
+                      type="button"
+                      disabled={chessComLoading || chessComLoadingMore || busy}
+                      onClick={() => void loadMoreChessComGames()}
+                    >
+                      {chessComLoadingMore ? 'Loading more matches…' : 'Load more matches →'}
+                    </button>
+                  )}
                   <button
                     className="cga-button cga-button-primary cga-chesscom-analyse"
                     type="button"
@@ -1385,10 +1476,11 @@ export default function App() {
                   >
                     {busy ? 'Analysing selected game…' : 'Analyse selected game →'}
                   </button>
-                  <div className="cga-input-help">The selected game's PGN is analysed locally with Stockfish. No Chess.com password is required.</div>
+                  <div className="cga-input-help">The analyser receives the exact PGN belonging to the selected match. Older matches in this month load in additional pages; analysis runs locally with Stockfish.</div>
                 </>
               )}
               {chessComLoading && <div className="cga-input-help" role="status">Retrieving public profile and game archive…</div>}
+              {chessComGames.length > 0 && <div className="cga-input-help">Showing {chessComGames.length} loaded PGN matches from {chessComTotalGames} standard-chess games in this month.</div>}
               {chessComError && <div className="cga-inline-warning" role="status">{chessComError}</div>}
               <div className="cga-chesscom-footnote">Only public standard-chess archives are imported. Private games and account credentials are not accessed.</div>
             </div>

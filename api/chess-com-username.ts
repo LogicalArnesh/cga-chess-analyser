@@ -23,7 +23,7 @@ type ChessComGame = {
 }
 
 const API = 'https://api.chess.com/pub'
-const MAX_GAMES = 50
+const PAGE_SIZE = 100
 const MAX_SINGLE_PGN = 250_000
 const MAX_TOTAL_PGN = 3_000_000
 
@@ -191,8 +191,14 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
 
   const year = Number(getQuery(req.query?.year))
   const month = Number(getQuery(req.query?.month))
+  const offsetValue = getQuery(req.query?.offset)
+  const offset = offsetValue == null || offsetValue === '' ? 0 : Number(offsetValue)
   if (!Number.isInteger(year) || year < 2007 || year > 2100 || !Number.isInteger(month) || month < 1 || month > 12) {
     send(res, 400, { error: 'Choose a valid Chess.com archive year and month.' })
+    return
+  }
+  if (!Number.isInteger(offset) || offset < 0 || offset > 10000) {
+    send(res, 400, { error: 'Choose a valid match-page offset.' })
     return
   }
 
@@ -214,24 +220,36 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       .map((game, index) => ({ game, index }))
       .sort((a, b) => Number(b.game.end_time || 0) - Number(a.game.end_time || 0))
 
+    const page = recent.slice(offset, offset + PAGE_SIZE)
     let pgnChars = 0
+    let consumed = 0
     const games = []
-    for (const item of recent) {
-      if (games.length >= MAX_GAMES) break
+    for (const item of page) {
       const pgn = typeof item.game.pgn === 'string' ? item.game.pgn : ''
-      if (!pgn.trim() || pgn.length > MAX_SINGLE_PGN) continue
+      if (!pgn.trim() || pgn.length > MAX_SINGLE_PGN) {
+        consumed += 1
+        continue
+      }
+      // If this page reaches its response budget, leave the current item for
+      // the next page instead of silently dropping it from the user's match list.
       if (pgnChars + pgn.length > MAX_TOTAL_PGN) break
       pgnChars += pgn.length
       games.push(mapGame(item.game, item.index))
+      consumed += 1
     }
 
+    const nextOffset = offset + consumed
+    const hasMore = nextOffset < recent.length
     send(res, 200, {
       username,
       year,
       month,
+      offset,
       totalGames: standardGames.length,
       returnedGames: games.length,
-      truncated: recent.length > games.length,
+      nextOffset: hasMore ? nextOffset : null,
+      hasMore,
+      truncated: hasMore,
       games,
     })
   } catch (error) {

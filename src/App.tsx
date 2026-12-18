@@ -43,6 +43,19 @@ type LiveMoveReview = {
 
 type AiProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
 type SavedAiKey = { id: string; provider: AiProviderId; label: string; model: string; priority: number; enabled: boolean; createdAt: string | null; lastUsedAt: string | null }
+type ChessComArchiveMonth = { year: number; month: number }
+type ChessComImportedGame = {
+  id: string
+  pgn: string
+  endTime: number
+  url: string
+  timeControl: string
+  timeClass: string
+  rated: boolean
+  rules: string
+  white: { username: string; rating: number | null; result: string }
+  black: { username: string; rating: number | null; result: string }
+}
 type AiProviderEntry = {
   id: AiProviderId
   label: string
@@ -187,7 +200,16 @@ export default function App() {
   const [aiReportError, setAiReportError] = useState('')
   const [aiReportBusy, setAiReportBusy] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [chessComUsername, setChessComUsername] = useState('')
+  const [chessComProfile, setChessComProfile] = useState<{ username: string; name: string; title: string } | null>(null)
+  const [chessComArchives, setChessComArchives] = useState<ChessComArchiveMonth[]>([])
+  const [chessComArchiveMonth, setChessComArchiveMonth] = useState('')
+  const [chessComGames, setChessComGames] = useState<ChessComImportedGame[]>([])
+  const [chessComSelectedGameId, setChessComSelectedGameId] = useState('')
+  const [chessComLoading, setChessComLoading] = useState(false)
+  const [chessComError, setChessComError] = useState('')
 
+  const chessComSelectedGame = chessComGames.find((game) => game.id === chessComSelectedGameId) || null
   const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
   const archiveImport = useMemo(() => parseChessComArchiveUrl(pgnText), [pgnText])
   const pgnGames = useMemo(
@@ -983,6 +1005,84 @@ export default function App() {
     } finally { setEmailBusy(false) }
   }
 
+  async function loadChessComMonth(year: number, month: number, username = chessComUsername.trim()) {
+    if (!username) return
+    setChessComLoading(true)
+    setChessComError('')
+    setChessComGames([])
+    setChessComSelectedGameId('')
+    try {
+      const params = new URLSearchParams({
+        action: 'games',
+        username,
+        year: String(year),
+        month: String(month),
+      })
+      const response = await fetch('/api/chess-com-username?' + params.toString())
+      const payload = await response.json().catch(() => ({})) as {
+        games?: ChessComImportedGame[]; totalGames?: number; returnedGames?: number; error?: string
+      }
+      if (!response.ok) throw new Error(payload.error || 'Could not load this Chess.com archive.')
+      const games = Array.isArray(payload.games) ? payload.games.filter((game) => !!game.pgn) : []
+      setChessComGames(games)
+      setChessComSelectedGameId(games[0]?.id || '')
+      if (!games.length) {
+        setChessComError('No standard chess PGNs were available in this monthly archive.')
+      } else {
+        showToast('Loaded ' + games.length + ' public games from ' + year + '/' + String(month).padStart(2, '0'))
+      }
+    } catch (reason) {
+      setChessComError(reason instanceof Error ? reason.message : 'Chess.com games could not be loaded.')
+    } finally {
+      setChessComLoading(false)
+    }
+  }
+
+  async function findChessComGames() {
+    const username = chessComUsername.trim()
+    if (!username) {
+      setChessComError('Enter a Chess.com username first.')
+      return
+    }
+    setChessComLoading(true)
+    setChessComError('')
+    setChessComProfile(null)
+    setChessComArchives([])
+    setChessComGames([])
+    setChessComSelectedGameId('')
+    try {
+      const params = new URLSearchParams({ action: 'archives', username })
+      const response = await fetch('/api/chess-com-username?' + params.toString())
+      const payload = await response.json().catch(() => ({})) as {
+        profile?: { username: string; name?: string; title?: string }
+        archives?: ChessComArchiveMonth[]
+        message?: string
+        error?: string
+      }
+      if (!response.ok) throw new Error(payload.error || 'Could not find that Chess.com player.')
+      const archives = Array.isArray(payload.archives) ? payload.archives : []
+      setChessComProfile({
+        username: payload.profile?.username || username,
+        name: payload.profile?.name || '',
+        title: payload.profile?.title || '',
+      })
+      setChessComArchives(archives)
+      if (!archives.length) {
+        setChessComError(payload.message || 'No public monthly games were found for this player.')
+        return
+      }
+      const latest = archives[0]
+      const archiveKey = latest.year + '-' + String(latest.month).padStart(2, '0')
+      setChessComArchiveMonth(archiveKey)
+      setChessComLoading(false)
+      await loadChessComMonth(latest.year, latest.month, username)
+    } catch (reason) {
+      setChessComError(reason instanceof Error ? reason.message : 'Chess.com username lookup failed.')
+    } finally {
+      setChessComLoading(false)
+    }
+  }
+
   async function importFile(file?: File) {
     if (!file) return
     try {
@@ -998,8 +1098,8 @@ export default function App() {
     }
   }
 
-  async function runAnalysis() {
-    const pastedInput = pgnText.trim()
+  async function runAnalysis(sourceOverride?: string, playerOverrides?: { white: string; black: string }) {
+    const pastedInput = (sourceOverride ?? pgnText).trim()
     if (!pastedInput) {
       setError('Paste a Chess.com PGN, a FEN position, or a public monthly archive URL, or upload a .pgn/.fen file.')
       return
@@ -1062,8 +1162,8 @@ export default function App() {
         engineBuild: settings.engineBuild,
         onProgress: (current, total) => setProgress({ current, total }),
       })
-      const whiteOverride = whiteName.trim()
-      const blackOverride = blackName.trim()
+      const whiteOverride = (playerOverrides?.white ?? whiteName).trim()
+      const blackOverride = (playerOverrides?.black ?? blackName).trim()
       result.white = whiteOverride && whiteOverride !== 'White' ? whiteOverride : result.white
       result.black = blackOverride && blackOverride !== 'Black' ? blackOverride : result.black
       result.title = result.white + ' vs ' + result.black
@@ -1199,8 +1299,100 @@ export default function App() {
           <section className="cga-panel">
             <div className="cga-panel-heading">
               <span>IMPORT A GAME</span>
-              <span className="cga-panel-kicker">PGN</span>
+              <span className="cga-panel-kicker">PGN · FEN</span>
             </div>
+            <div className="cga-chesscom-import">
+              <div className="cga-chesscom-heading">
+                <strong>Import by Chess.com username</strong>
+                <span>PUBLIC GAMES</span>
+              </div>
+              <form className="cga-input-row cga-chesscom-search" onSubmit={(event) => { event.preventDefault(); void findChessComGames() }}>
+                <input
+                  className="cga-field"
+                  value={chessComUsername}
+                  onChange={(event) => setChessComUsername(event.target.value)}
+                  placeholder="Enter a Chess.com username"
+                  maxLength={30}
+                  autoComplete="off"
+                  aria-label="Chess.com username"
+                />
+                <button className="cga-button cga-button-primary" type="submit" disabled={chessComLoading || !chessComUsername.trim()}>
+                  {chessComLoading ? 'Loading…' : 'Find games'}
+                </button>
+              </form>
+              {chessComProfile && (
+                <div className="cga-chesscom-profile">
+                  <strong>{chessComProfile.title ? chessComProfile.title + ' ' : ''}@{chessComProfile.username}</strong>
+                  {chessComProfile.name && <span>{chessComProfile.name}</span>}
+                  <span>{chessComArchives.length} monthly archives</span>
+                </div>
+              )}
+              {chessComArchives.length > 0 && (
+                <label className="cga-field-label">
+                  Archive month
+                  <select
+                    className="cga-field"
+                    value={chessComArchiveMonth}
+                    disabled={chessComLoading}
+                    onChange={(event) => {
+                      const [year, month] = event.target.value.split('-').map(Number)
+                      setChessComArchiveMonth(event.target.value)
+                      void loadChessComMonth(year, month)
+                    }}
+                  >
+                    {chessComArchives.map((archive) => (
+                      <option key={archive.year + '-' + archive.month} value={archive.year + '-' + String(archive.month).padStart(2, '0')}>
+                        {new Date(archive.year, archive.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {chessComGames.length > 0 && (
+                <>
+                  <label className="cga-field-label">
+                    Choose a game ({chessComGames.length} loaded)
+                    <select
+                      className="cga-field"
+                      value={chessComSelectedGameId}
+                      onChange={(event) => setChessComSelectedGameId(event.target.value)}
+                    >
+                      {chessComGames.map((game) => {
+                        const date = game.endTime ? new Date(game.endTime * 1000).toLocaleDateString() : 'Date unavailable'
+                        const timeClass = game.timeClass ? game.timeClass.toUpperCase() : 'CHESS'
+                        const result = game.white.result || game.black.result || 'finished'
+                        return (
+                          <option key={game.id} value={game.id}>
+                            {date} · {game.white.username} ({game.white.rating ?? '—'}) vs {game.black.username} ({game.black.rating ?? '—'}) · {timeClass} · {result}
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </label>
+                  <button
+                    className="cga-button cga-button-primary cga-chesscom-analyse"
+                    type="button"
+                    disabled={busy || chessComLoading || !chessComSelectedGame}
+                    onClick={() => {
+                      if (!chessComSelectedGame) return
+                      setPgnText(chessComSelectedGame.pgn)
+                      setSelectedPgnIndex(0)
+                      void runAnalysis(chessComSelectedGame.pgn, {
+                        white: chessComSelectedGame.white.username,
+                        black: chessComSelectedGame.black.username,
+                      })
+                    }}
+                  >
+                    {busy ? 'Analysing selected game…' : 'Analyse selected game →'}
+                  </button>
+                  <div className="cga-input-help">The selected game's PGN is analysed locally with Stockfish. No Chess.com password is required.</div>
+                </>
+              )}
+              {chessComLoading && <div className="cga-input-help" role="status">Retrieving public profile and game archive…</div>}
+              {chessComError && <div className="cga-inline-warning" role="status">{chessComError}</div>}
+              <div className="cga-chesscom-footnote">Only public standard-chess archives are imported. Private games and account credentials are not accessed.</div>
+            </div>
+            <div className="cga-import-manual-label">OR PASTE PGN / FEN</div>
             <textarea
               className="cga-field cga-pgn-input"
               value={pgnText}
@@ -1241,7 +1433,7 @@ export default function App() {
               </>
             )}
             <div className="cga-button-row">
-              <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={runAnalysis} disabled={busy}>
+              <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={() => void runAnalysis()} disabled={busy}>
                 {busy ? 'Analysing ' + progress.current + '/' + progress.total : 'Analyse game'}
               </button>
               <button className="cga-button cga-button-square" type="button" onClick={() => fileInputRef.current?.click()} title="Choose PGN file" aria-label="Choose PGN file">↑</button>

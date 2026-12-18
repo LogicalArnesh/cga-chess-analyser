@@ -1433,7 +1433,7 @@ export default function App() {
               </>
             )}
             <div className="cga-button-row">
-              <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={runAnalysis} disabled={busy}>
+              <button className="cga-button cga-button-primary cga-button-grow" type="button" onClick={() => void runAnalysis()} disabled={busy}>
                 {busy ? 'Analysing ' + progress.current + '/' + progress.total : 'Analyse game'}
               </button>
               <button className="cga-button cga-button-square" type="button" onClick={() => fileInputRef.current?.click()} title="Choose PGN file" aria-label="Choose PGN file">↑</button>

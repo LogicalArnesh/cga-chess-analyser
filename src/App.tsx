@@ -1597,16 +1597,18 @@ export default function App() {
         <div className="cga-engine-status" title={engineError || 'Local Stockfish analysis engine'}>
           <span className={'cga-status-dot ' + (ready ? 'is-ready' : engineError ? 'has-error' : '')} />
           <span>
-            {ready
-              ? 'STOCKFISH 19 ' + (settings.engineBuild === 'full' ? 'FULL' : 'LITE') + ' READY'
-              : engineError
-                ? 'ENGINE OFFLINE'
-                : settings.engineBuild === 'full'
-                  ? 'LOADING FULL ENGINE · ~94 MB'
-                  : 'STARTING LITE ENGINE'}
+            {isLichessLive
+              ? 'PUBLIC LIVE MATCH · ENGINE PAUSED'
+              : ready
+                ? 'STOCKFISH 19 ' + (settings.engineBuild === 'full' ? 'FULL' : 'LITE') + ' READY'
+                : engineError
+                  ? 'ENGINE OFFLINE'
+                  : settings.engineBuild === 'full'
+                    ? 'LOADING FULL ENGINE · ~94 MB'
+                    : 'STARTING LITE ENGINE'}
           </span>
           <span className="cga-status-divider">/</span>
-          <span className="cga-status-muted">LOCAL ANALYSIS</span>
+          <span className="cga-status-muted">{isLichessLive ? 'READ-ONLY VIEWER' : 'LOCAL ANALYSIS'}</span>
         </div>
         )}
 
@@ -1774,6 +1776,7 @@ export default function App() {
           </div>
 
           <div
+            className={'cga-best-move-ribbon ' + (isLichessLive ? 'is-live' : '')}
             role="status"
             aria-live="polite"
             style={{

@@ -271,6 +271,27 @@ export class StockfishEngine {
     void this.stopActiveSearch()
   }
 
+  /** Dispose an isolated comparison worker without touching the shared engine singleton. */
+  async destroy(): Promise<void> {
+    this.infiniteRequest += 1
+    try {
+      await this.stopActiveSearch()
+    } catch {
+      // The worker is about to be terminated; cleanup should still complete.
+    }
+    if (this.activeSearch) {
+      clearTimeout(this.activeSearch.timer)
+      this.activeSearch = null
+    }
+    this.infiniteSearch = null
+    this.worker?.terminate()
+    this.worker = null
+    this.ready = false
+    this.initPromise = null
+    this.currentFen = null
+    this.currentLines = []
+  }
+
   onUpdate(callback: (lines: EngineLine[], fen: string | null) => void) {
     this.listeners.add(callback)
     return () => this.listeners.delete(callback)

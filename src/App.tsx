@@ -244,9 +244,7 @@ export default function App() {
   const [lichessLoading, setLichessLoading] = useState(false)
   const [lichessError, setLichessError] = useState('')
   const [lichessMessage, setLichessMessage] = useState('')
-  const [lichessLiveUsername, setLichessLiveUsername] = useState('')
   const [lichessLiveUpdatedAt, setLichessLiveUpdatedAt] = useState<number | null>(null)
-  const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false)
 
   const chessComSelectedGame = chessComGames.find((game) => game.id === chessComSelectedGameId) || null
   const lichessSelectedGame = lichessGames.find((game) => game.id === lichessSelectedGameId) || null
@@ -360,8 +358,7 @@ export default function App() {
         }
         setLichessGames((items) => items.map((item) => item.id === game.id ? game : item))
         if (!game.ongoing) {
-          setLichessLiveUsername('')
-          setLichessMessage('Match finished. Stockfish review is now available.')
+              setLichessMessage('Match finished. Stockfish review is now available.')
           showToast('Lichess match finished — analyse the full game')
         }
       } catch (reason) {
@@ -480,6 +477,7 @@ export default function App() {
   // Convert and validate the engine's top UCI move against the exact board position.
   // This also prevents a stale MultiPV line from drawing an illegal arrow after navigation.
   const bestMoveSan = useMemo(() => {
+    if (lichessLiveGame?.ongoing) return ''
     if (!bestUci || bestUci.length < 4) return ''
     const match = bestUci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
     if (!match) return ''
@@ -494,7 +492,7 @@ export default function App() {
     } catch {
       return ''
     }
-  }, [fen, bestUci])
+  }, [fen, bestUci, lichessLiveGame?.ongoing])
 
   // Only the top-ranked engine line is the recommended move.
   // MultiPV alternatives stay in analysis data, but are not drawn as competing arrows.
@@ -531,6 +529,10 @@ export default function App() {
   }, [])
 
   async function askCoach(preset?: string) {
+    if (lichessLiveGame?.ongoing) {
+      setAiError('The coach is paused during an active online match. Review the game after it finishes.')
+      return
+    }
     const question = (preset ?? aiQuestion).trim()
     if (!question) {
       setAiError('Enter a question for the coach first.')
@@ -619,7 +621,7 @@ export default function App() {
   }
 
   const onPieceMove = useCallback((from: Square,to: Square,promotion:'q'|'r'|'b'|'n'='q') => {
-    if(busy) return false
+    if(busy || lichessLiveGame?.ongoing) return false
     try {
       const beforeFen=fen
       const game=new Chess(beforeFen)
@@ -949,7 +951,6 @@ export default function App() {
     setPgnText(selected.pgn)
     setSelectedPgnIndex(0)
     setLichessLiveGame(null)
-    setLichessLiveUsername('')
     void runAnalysis(selected.pgn, { white: selected.white.username, black: selected.black.username })
   }
 
@@ -1732,8 +1733,8 @@ export default function App() {
               <span className="cga-panel-kicker">NAVIGATION</span>
             </div>
             <div className="cga-control-grid">
-              <button className="cga-control-button" type="button" onClick={undo} disabled={cursor <= 0}>↶ <span>Undo</span></button>
-              <button className="cga-control-button" type="button" onClick={redo} disabled={cursor >= history.length - 1}>↷ <span>Redo</span></button>
+              <button className="cga-control-button" type="button" onClick={undo} disabled={isLichessLive || cursor <= 0}>↶ <span>Undo</span></button>
+              <button className="cga-control-button" type="button" onClick={redo} disabled={isLichessLive || cursor >= history.length - 1}>↷ <span>Redo</span></button>
               <button className="cga-control-button" type="button" onClick={goToStart}>|◀ <span>Start</span></button>
               <button className="cga-control-button" type="button" onClick={resetBoard}>⟳ <span>New game</span></button>
             </div>
@@ -1787,41 +1788,51 @@ export default function App() {
               minHeight: 42,
             }}
           >
-            <span style={{ color: '#a8e36b', fontSize: 10, fontWeight: 800, letterSpacing: '1.1px' }}>ENGINE BEST</span>
-            <strong style={{ color: '#f0f4e9', fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>
-              {bestMoveSan || (analysing ? 'Calculating…' : ready ? '—' : 'Starting…')}
-            </strong>
-            <span style={{ color: '#91a091', fontSize: 11, marginLeft: 'auto' }}>Green arrow = top move</span>
+            {isLichessLive ? (
+              <>
+                <span>LIVE MATCH</span>
+                <strong>Delayed spectator feed</strong>
+                <small>Engine assistance paused</small>
+              </>
+            ) : (
+              <>
+                <span>ENGINE BEST</span>
+                <strong>{bestMoveSan || (analysing ? 'Calculating…' : ready ? '—' : 'Starting…')}</strong>
+                <small>Top local Stockfish line</small>
+              </>
+            )}
           </div>
 
-          <div className="cga-board-stage">
+          <div className={'cga-board-stage ' + (isLichessLive ? 'is-live-match' : '')}>
             <div className="cga-opponent-row">
               <div className="cga-avatar cga-avatar-dark">B</div>
               <div className="cga-player-label">
                 <strong>{orientation === 'white' ? blackName : whiteName}</strong>
                 <small>{orientation === 'white' ? 'BLACK' : 'WHITE'} · ANALYSIS SIDE</small>
               </div>
-              <div className="cga-stage-tag">LOCAL GAME</div>
+              <div className="cga-stage-tag">{isLichessLive ? 'LICHESS LIVE · DELAYED' : 'CGA ANALYSIS'}</div>
             </div>
 
             <div className="cga-board-wrap">
-              <div className="cga-evaluation-bar" aria-label={'Evaluation ' + evalText}>
-                <span className="cga-evaluation-white" style={{ height: evalBar + '%' }} />
-              </div>
+              {!isLichessLive && (
+                <div className="cga-evaluation-bar" aria-label={'Evaluation ' + evalText}>
+                  <span className="cga-evaluation-white" style={{ height: evalBar + '%' }} />
+                </div>
+              )}
               <BoardWithArrows
                 fen={fen}
                 squareMarkers={boardMarker}
                 size={boardSize}
                 orientation={orientation}
-                arrows={arrows}
+                arrows={isLichessLive ? [] : arrows}
                 lastMove={lastMove}
                 onMove={onPieceMove}
                 interactive={!busy && !lichessLiveGame?.ongoing}
                 theme={settings.boardTheme}
                 pieceSet={settings.pieceSet}
               />
-              <div className="cga-evaluation-label">{evalText}</div>
-              {(currentMove || liveMoveFeedback) && (
+              {!isLichessLive && <div className="cga-evaluation-label">{evalText}</div>}
+              {!isLichessLive && (currentMove || liveMoveFeedback) && (
                 <div className={'cga-live-feedback is-' + ((currentMove?.classification || liveMoveFeedback!.classification) === 'blunder' || (currentMove?.classification || liveMoveFeedback!.classification) === 'missed' ? 'danger' : (currentMove?.classification || liveMoveFeedback!.classification) === 'mistake' || (currentMove?.classification || liveMoveFeedback!.classification) === 'inaccuracy' ? 'warning' : 'good')}>
                   <div className="cga-live-feedback-head"><strong>{currentMove ? 'MOVE REVIEW' : 'LIVE MOVE REVIEW'}</strong><ClassificationBadge classification={currentMove?.classification || liveMoveFeedback!.classification!} /></div>
                   <span>{currentMove ? currentMove.moveNumber + (currentMove.color === 'w' ? '.' : '...') + currentMove.san : liveMoveFeedback!.moveNumber + (liveMoveFeedback!.color === 'w' ? '.' : '...') + liveMoveFeedback!.san}</span>
@@ -1846,7 +1857,7 @@ export default function App() {
             <div className="cga-toolbar-group">
               <button className="cga-button cga-button-quiet" type="button" onClick={undo} disabled={cursor <= 0}>Undo</button>
               <button className="cga-button cga-button-quiet" type="button" onClick={redo} disabled={cursor >= history.length - 1}>Redo</button>
-              <button className="cga-button cga-button-quiet" type="button" onClick={goToStart}>Start</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={goToStart} disabled={isLichessLive}>Start</button>
             </div>
             <div className="cga-toolbar-group">
               <button className="cga-button cga-button-quiet" type="button" onClick={downloadCurrentFen}>FEN</button>
@@ -2213,8 +2224,17 @@ export default function App() {
           <section className="cga-panel cga-engine-panel">
             <div className="cga-panel-heading">
               <span>ENGINE ANALYSIS</span>
-              <span className={'cga-engine-pill ' + (ready ? 'is-ready' : '')}>{ready ? 'ONLINE' : 'OFFLINE'}</span>
+              <span className={'cga-engine-pill ' + (ready ? 'is-ready' : '')}>{isLichessLive ? 'PAUSED' : ready ? 'ONLINE' : 'OFFLINE'}</span>
             </div>
+            {isLichessLive ? (
+              <div className="cga-engine-paused" role="status">
+                <div className="cga-engine-paused-icon">Ⅱ</div>
+                <strong>Analysis paused during live play</strong>
+                <p>This is a read-only public match view. Stockfish evaluations, principal variations, move arrows and AI coaching stay hidden until Lichess marks the game finished.</p>
+                <small>Public move feed · delayed by Lichess for fair play</small>
+              </div>
+            ) : (
+              <>
             <div className="cga-engine-main">
               <div>
                 <div className="cga-engine-eval">{evalText}</div>
@@ -2266,6 +2286,8 @@ export default function App() {
                 <div className="cga-empty-state">No comparison recorded for this position yet.</div>
               )}
             </div>
+              </>
+            )}
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>
 

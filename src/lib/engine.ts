@@ -134,6 +134,8 @@ export class StockfishEngine {
     const nodesMatch = line.match(/nodes (\d+)/)
     const npsMatch = line.match(/nps (\d+)/)
     const timeMatch = line.match(/time (\d+)/)
+    const tablebaseMatch = line.match(/tbhits (\d+)/)
+    const hashfullMatch = line.match(/hashfull (\d+)/)
     const entry: EngineLine = {
       multipv,
       depth,

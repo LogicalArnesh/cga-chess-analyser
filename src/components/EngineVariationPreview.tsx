@@ -66,7 +66,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
   const activeMove = ply > 0 ? previewMoves[ply - 1] : null
   const previewFen = activeMove?.fen || fen
   const scoreWhite = selectedLine
-    ? (fen.split(/\\s+/)[1] === 'b' ? -selectedLine.score.value : selectedLine.score.value)
+    ? (fen.split(/\s+/)[1] === 'b' ? -selectedLine.score.value : selectedLine.score.value)
     : 0
   const evalLabel = selectedLine?.score.type === 'mate'
     ? 'M' + scoreWhite

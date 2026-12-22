@@ -235,6 +235,7 @@ export default function App() {
   const [chessComNextOffset, setChessComNextOffset] = useState<number | null>(null)
   const [chessComLoadingMore, setChessComLoadingMore] = useState(false)
   const chessComRequestIdRef = useRef(0)
+  const lichessLivePgnRef = useRef('')
   const [gameProvider, setGameProvider] = useState<'chesscom' | 'lichess'>('chesscom')
   const [lichessSearchMode, setLichessSearchMode] = useState<'username' | 'gameId'>('username')
   const [lichessSearchValue, setLichessSearchValue] = useState('')
@@ -335,6 +336,46 @@ export default function App() {
     window.addEventListener('resize', resize)
     return () => window.removeEventListener('resize', resize)
   }, [])
+
+  useEffect(() => {
+    const activeId = lichessLiveGame?.ongoing ? lichessLiveGame.id : ''
+    if (!activeId) return
+    let active = true
+    let inFlight = false
+    const poll = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const params = new URLSearchParams({ action: 'game', gameId: activeId })
+        const response = await fetch('/api/lichess-public-games?' + params.toString())
+        const payload = await response.json().catch(() => ({})) as { game?: LichessImportedGame; error?: string }
+        if (!response.ok || !payload.game) throw new Error(payload.error || 'The Lichess live feed could not be refreshed.')
+        if (!active) return
+        const game = payload.game
+        if (game.pgn && game.pgn !== lichessLivePgnRef.current) {
+          applyLichessGameToBoard(game)
+        } else {
+          setLichessLiveGame(game)
+          setLichessLiveUpdatedAt(Date.now())
+        }
+        setLichessGames((items) => items.map((item) => item.id === game.id ? game : item))
+        if (!game.ongoing) {
+          setLichessLiveUsername('')
+          setLichessMessage('Match finished. Stockfish review is now available.')
+          showToast('Lichess match finished — analyse the full game')
+        }
+      } catch (reason) {
+        if (active) setLichessError(reason instanceof Error ? reason.message : 'Live match refresh failed.')
+      } finally {
+        inFlight = false
+      }
+    }
+    const timer = window.setInterval(() => { void poll() }, 12_000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [lichessLiveGame?.id, lichessLiveGame?.ongoing])
 
   useEffect(() => {
     if (!ready || busy) {
@@ -592,6 +633,7 @@ export default function App() {
   },[fen,busy,cursor,lines,linesFen,settings.engineDepth])
 
   function playSan(value: string) {
+    if (lichessLiveGame?.ongoing) return
     const input = value.trim()
     if (!input) return
     try {
@@ -616,7 +658,7 @@ export default function App() {
   }
 
   function resetBoard() {
-    if (engineCompareBusy) return
+    if (engineCompareBusy || lichessLiveGame?.ongoing) return
     stop()
     setHistory([START])
     setMoveSans([])
@@ -725,7 +767,7 @@ export default function App() {
   }
 
   function loadSavedGame(record: SavedGame) {
-    if (engineCompareBusy) return
+    if (engineCompareBusy || lichessLiveGame?.ongoing) return
     try {
       const parsed = new Chess()
       parsed.loadPgn(record.pgn)
@@ -795,6 +837,7 @@ export default function App() {
       setWhiteName(white)
       setBlackName(black)
       setPgnText(game.pgn)
+      lichessLivePgnRef.current = game.pgn
       setLichessLiveGame(game)
       setLichessLiveUpdatedAt(Date.now())
       setError('')
@@ -1406,6 +1449,12 @@ export default function App() {
 
   async function runAnalysis(sourceOverride?: string, playerOverrides?: { white: string; black: string }) {
     if (engineCompareBusy) return
+    if (lichessLiveGame?.ongoing) {
+      setError('Engine analysis is paused during an active online match. Review it after Lichess marks the game finished.')
+      return
+    }
+    setLichessLiveGame(null)
+    setLichessLiveUsername('')
     const pastedInput = (sourceOverride ?? pgnText).trim()
     if (!pastedInput) {
       setError('Paste a Chess.com PGN, a FEN position, or a public monthly archive URL, or upload a .pgn/.fen file.')
@@ -1881,7 +1930,7 @@ export default function App() {
                 arrows={arrows}
                 lastMove={lastMove}
                 onMove={onPieceMove}
-                interactive={!busy}
+                interactive={!busy && !lichessLiveGame?.ongoing}
                 theme={settings.boardTheme}
                 pieceSet={settings.pieceSet}
               />

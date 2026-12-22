@@ -1632,6 +1632,8 @@ export default function App() {
 
 {activePage === 'studio' ? (
       <main className="cga-workspace">
+        <details className="cga-tools-drawer">
+          <summary><span>IMPORT & STUDY TOOLS</span><small>PGN / FEN · player setup · saved games · board controls</small></summary>
         <aside className="cga-sidebar cga-sidebar-left">
           <section className="cga-panel">
             <div className="cga-panel-heading">
@@ -1656,123 +1658,6 @@ export default function App() {
             <div className="cga-panel-heading">
               <span>IMPORT A GAME</span>
               <span className="cga-panel-kicker">PGN · FEN</span>
-            </div>
-            <div className="cga-chesscom-import">
-              <div className="cga-chesscom-heading">
-                <strong>Import by Chess.com username</strong>
-                <span>PUBLIC GAMES</span>
-              </div>
-              <form className="cga-input-row cga-chesscom-search" onSubmit={(event) => { event.preventDefault(); void findChessComGames() }}>
-                <input
-                  className="cga-field"
-                  value={chessComUsername}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    if (value.trim().toLowerCase() !== chessComUsername.trim().toLowerCase()) {
-                      chessComRequestIdRef.current += 1
-                      setChessComProfile(null)
-                      setChessComArchives([])
-                      setChessComArchiveMonth('')
-                      setChessComGames([])
-                      setChessComSelectedGameId('')
-                      setChessComTotalGames(0)
-                      setChessComNextOffset(null)
-                      setChessComLoading(false)
-                      setChessComLoadingMore(false)
-                    }
-                    setChessComUsername(value)
-                  }}
-                  placeholder="Enter a Chess.com username"
-                  maxLength={30}
-                  autoComplete="off"
-                  aria-label="Chess.com username"
-                />
-                <button className="cga-button cga-button-primary" type="submit" disabled={chessComLoading || !chessComUsername.trim()}>
-                  {chessComLoading ? 'Loading…' : 'Find games'}
-                </button>
-              </form>
-              {chessComProfile && (
-                <div className="cga-chesscom-profile">
-                  <strong>{chessComProfile.title ? chessComProfile.title + ' ' : ''}@{chessComProfile.username}</strong>
-                  {chessComProfile.name && <span>{chessComProfile.name}</span>}
-                  <span>{chessComArchives.length} monthly archives</span>
-                </div>
-              )}
-              {chessComArchives.length > 0 && (
-                <label className="cga-field-label">
-                  Archive month
-                  <select
-                    className="cga-field"
-                    value={chessComArchiveMonth}
-                    disabled={chessComLoading}
-                    onChange={(event) => {
-                      const [year, month] = event.target.value.split('-').map(Number)
-                      setChessComArchiveMonth(event.target.value)
-                      void loadChessComMonth(year, month)
-                    }}
-                  >
-                    {chessComArchives.map((archive) => (
-                      <option key={archive.year + '-' + archive.month} value={archive.year + '-' + String(archive.month).padStart(2, '0')}>
-                        {new Date(archive.year, archive.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {chessComGames.length > 0 && (
-                <>
-                  <label className="cga-field-label">
-                    Choose a match ({chessComGames.length} of {chessComTotalGames || chessComGames.length} loaded)
-                    <select
-                      className="cga-field"
-                      value={chessComSelectedGameId}
-                      onChange={(event) => setChessComSelectedGameId(event.target.value)}
-                    >
-                      {chessComGames.map((game) => {
-                        const date = game.endTime ? new Date(game.endTime * 1000).toLocaleDateString() : 'Date unavailable'
-                        const timeClass = game.timeClass ? game.timeClass.toUpperCase() : 'CHESS'
-                        const result = game.white.result || game.black.result || 'finished'
-                        return (
-                          <option key={game.id} value={game.id}>
-                            {date} · {game.white.username} ({game.white.rating ?? '—'}) vs {game.black.username} ({game.black.rating ?? '—'}) · {timeClass} · {result}
-                          </option>
-                        )
-                      })}
-                    </select>
-                  </label>
-                  {chessComNextOffset !== null && (
-                    <button
-                      className="cga-button cga-button-quiet cga-chesscom-analyse"
-                      type="button"
-                      disabled={chessComLoading || chessComLoadingMore || busy}
-                      onClick={() => void loadMoreChessComGames()}
-                    >
-                      {chessComLoadingMore ? 'Loading more matches…' : 'Load more matches →'}
-                    </button>
-                  )}
-                  <button
-                    className="cga-button cga-button-primary cga-chesscom-analyse"
-                    type="button"
-                    disabled={busy || chessComLoading || !chessComSelectedGame}
-                    onClick={() => {
-                      if (!chessComSelectedGame) return
-                      setPgnText(chessComSelectedGame.pgn)
-                      setSelectedPgnIndex(0)
-                      void runAnalysis(chessComSelectedGame.pgn, {
-                        white: chessComSelectedGame.white.username,
-                        black: chessComSelectedGame.black.username,
-                      })
-                    }}
-                  >
-                    {busy ? 'Analysing selected game…' : 'Analyse selected game →'}
-                  </button>
-                  <div className="cga-input-help">The analyser receives the exact PGN belonging to the selected match. Older matches in this month load in additional pages; analysis runs locally with Stockfish.</div>
-                </>
-              )}
-              {chessComLoading && <div className="cga-input-help" role="status">Retrieving public profile and game archive…</div>}
-              {chessComGames.length > 0 && <div className="cga-input-help">Showing {chessComGames.length} loaded PGN matches from {chessComTotalGames} standard-chess games in this month.</div>}
-              {chessComError && <div className="cga-inline-warning" role="status">{chessComError}</div>}
-              <div className="cga-chesscom-footnote">Only public standard-chess archives are imported. Private games and account credentials are not accessed.</div>
             </div>
             <div className="cga-import-manual-label">OR PASTE PGN / FEN</div>
             <textarea
@@ -1873,6 +1758,7 @@ export default function App() {
             </div>
           </section>
         </aside>
+        </details>
 
         <section className="cga-board-column">
           <div className="cga-board-heading">
@@ -2112,6 +1998,218 @@ export default function App() {
         </section>
 
         <aside className="cga-sidebar cga-sidebar-right">
+          <section className="cga-panel cga-game-search-panel">
+            <div className="cga-panel-heading">
+              <span>GAME SEARCH</span>
+              <span className="cga-panel-kicker">PUBLIC GAMES</span>
+            </div>
+            <label className="cga-field-label">Platform
+              <select className="cga-field" value={gameProvider} onChange={(event) => {
+                setGameProvider(event.target.value as 'chesscom' | 'lichess')
+                setLichessError('')
+                setLichessMessage('')
+              }}>
+                <option value="chesscom">Chess.com · archive search</option>
+                <option value="lichess">Lichess · games & live viewer</option>
+              </select>
+            </label>
+            {gameProvider === 'chesscom' ? (
+            <div className="cga-chesscom-import">
+              <div className="cga-chesscom-heading">
+                <strong>Import by Chess.com username</strong>
+                <span>PUBLIC GAMES</span>
+              </div>
+              <form className="cga-input-row cga-chesscom-search" onSubmit={(event) => { event.preventDefault(); void findChessComGames() }}>
+                <input
+                  className="cga-field"
+                  value={chessComUsername}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value.trim().toLowerCase() !== chessComUsername.trim().toLowerCase()) {
+                      chessComRequestIdRef.current += 1
+                      setChessComProfile(null)
+                      setChessComArchives([])
+                      setChessComArchiveMonth('')
+                      setChessComGames([])
+                      setChessComSelectedGameId('')
+                      setChessComTotalGames(0)
+                      setChessComNextOffset(null)
+                      setChessComLoading(false)
+                      setChessComLoadingMore(false)
+                    }
+                    setChessComUsername(value)
+                  }}
+                  placeholder="Enter a Chess.com username"
+                  maxLength={30}
+                  autoComplete="off"
+                  aria-label="Chess.com username"
+                />
+                <button className="cga-button cga-button-primary" type="submit" disabled={chessComLoading || !chessComUsername.trim()}>
+                  {chessComLoading ? 'Loading…' : 'Find games'}
+                </button>
+              </form>
+              {chessComProfile && (
+                <div className="cga-chesscom-profile">
+                  <strong>{chessComProfile.title ? chessComProfile.title + ' ' : ''}@{chessComProfile.username}</strong>
+                  {chessComProfile.name && <span>{chessComProfile.name}</span>}
+                  <span>{chessComArchives.length} monthly archives</span>
+                </div>
+              )}
+              {chessComArchives.length > 0 && (
+                <label className="cga-field-label">
+                  Archive month
+                  <select
+                    className="cga-field"
+                    value={chessComArchiveMonth}
+                    disabled={chessComLoading}
+                    onChange={(event) => {
+                      const [year, month] = event.target.value.split('-').map(Number)
+                      setChessComArchiveMonth(event.target.value)
+                      void loadChessComMonth(year, month)
+                    }}
+                  >
+                    {chessComArchives.map((archive) => (
+                      <option key={archive.year + '-' + archive.month} value={archive.year + '-' + String(archive.month).padStart(2, '0')}>
+                        {new Date(archive.year, archive.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {chessComGames.length > 0 && (
+                <>
+                  <label className="cga-field-label">
+                    Choose a match ({chessComGames.length} of {chessComTotalGames || chessComGames.length} loaded)
+                    <select
+                      className="cga-field"
+                      value={chessComSelectedGameId}
+                      onChange={(event) => setChessComSelectedGameId(event.target.value)}
+                    >
+                      {chessComGames.map((game) => {
+                        const date = game.endTime ? new Date(game.endTime * 1000).toLocaleDateString() : 'Date unavailable'
+                        const timeClass = game.timeClass ? game.timeClass.toUpperCase() : 'CHESS'
+                        const result = game.white.result || game.black.result || 'finished'
+                        return (
+                          <option key={game.id} value={game.id}>
+                            {date} · {game.white.username} ({game.white.rating ?? '—'}) vs {game.black.username} ({game.black.rating ?? '—'}) · {timeClass} · {result}
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </label>
+                  {chessComNextOffset !== null && (
+                    <button
+                      className="cga-button cga-button-quiet cga-chesscom-analyse"
+                      type="button"
+                      disabled={chessComLoading || chessComLoadingMore || busy}
+                      onClick={() => void loadMoreChessComGames()}
+                    >
+                      {chessComLoadingMore ? 'Loading more matches…' : 'Load more matches →'}
+                    </button>
+                  )}
+                  <button
+                    className="cga-button cga-button-primary cga-chesscom-analyse"
+                    type="button"
+                    disabled={busy || chessComLoading || !chessComSelectedGame}
+                    onClick={() => {
+                      if (!chessComSelectedGame) return
+                      setPgnText(chessComSelectedGame.pgn)
+                      setSelectedPgnIndex(0)
+                      void runAnalysis(chessComSelectedGame.pgn, {
+                        white: chessComSelectedGame.white.username,
+                        black: chessComSelectedGame.black.username,
+                      })
+                    }}
+                  >
+                    {busy ? 'Analysing selected game…' : 'Analyse selected game →'}
+                  </button>
+                  <div className="cga-input-help">The analyser receives the exact PGN belonging to the selected match. Older matches in this month load in additional pages; analysis runs locally with Stockfish.</div>
+                </>
+              )}
+              {chessComLoading && <div className="cga-input-help" role="status">Retrieving public profile and game archive…</div>}
+              {chessComGames.length > 0 && <div className="cga-input-help">Showing {chessComGames.length} loaded PGN matches from {chessComTotalGames} standard-chess games in this month.</div>}
+              {chessComError && <div className="cga-inline-warning" role="status">{chessComError}</div>}
+              <div className="cga-chesscom-footnote">Only public standard-chess archives are imported. Private games and account credentials are not accessed.</div>
+            </div>
+            ) : (
+              <div className="cga-lichess-import">
+                <div className="cga-chesscom-heading">
+                  <strong>Search public Lichess games</strong>
+                  <span>NO LOGIN REQUIRED</span>
+                </div>
+                <label className="cga-field-label">Search type
+                  <select className="cga-field" value={lichessSearchMode} onChange={(event) => {
+                    setLichessSearchMode(event.target.value as 'username' | 'gameId')
+                    setLichessGames([])
+                    setLichessSelectedGameId('')
+                    setLichessError('')
+                    setLichessMessage('')
+                  }}>
+                    <option value="username">Player username</option>
+                    <option value="gameId">Game ID · 8 characters</option>
+                  </select>
+                </label>
+                <form className="cga-input-row" onSubmit={(event) => { event.preventDefault(); void searchLichessGames() }}>
+                  <input className="cga-field" value={lichessSearchValue} onChange={(event) => setLichessSearchValue(event.target.value)} placeholder={lichessSearchMode === 'gameId' ? 'Enter Lichess game ID' : 'Enter Lichess username'} maxLength={lichessSearchMode === 'gameId' ? 8 : 30} autoComplete="off" />
+                  <button className="cga-button cga-button-primary" type="submit" disabled={lichessLoading || !lichessSearchValue.trim()}>{lichessLoading ? 'Searching…' : 'Find games'}</button>
+                </form>
+                {lichessSearchMode === 'username' && (
+                  <button className="cga-button cga-button-quiet cga-button-full" type="button" onClick={() => void findOngoingLichessMatches()} disabled={lichessLoading || !lichessSearchValue.trim()}>
+                    Find ongoing matches
+                  </button>
+                )}
+                {lichessGames.length > 0 && (
+                  <>
+                    <label className="cga-field-label">Select match ({lichessGames.length} found)
+                      <select className="cga-field" value={lichessSelectedGameId} onChange={(event) => setLichessSelectedGameId(event.target.value)}>
+                        {lichessGames.map((game) => (
+                          <option key={game.id} value={game.id}>
+                            {new Date(game.createdAt).toLocaleDateString()} · {game.white.username} ({game.white.rating ?? '—'}) vs {game.black.username} ({game.black.rating ?? '—'}) · {game.speed.toUpperCase()} · {game.ongoing ? 'LIVE · DELAYED' : game.status}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="cga-lichess-actions">
+                      <button className="cga-button cga-button-primary" type="button" onClick={() => void analyseSelectedLichessGame()} disabled={lichessLoading || !lichessSelectedGame || lichessSelectedGame.ongoing}>
+                        Analyse selected game
+                      </button>
+                      {lichessSearchMode === 'username' && (
+                        <button className="cga-button cga-button-quiet" type="button" onClick={() => void trackSelectedLichessMatch()} disabled={lichessLoading || !lichessSelectedGame?.ongoing}>
+                          Track live match
+                        </button>
+                      )}
+                      {lichessSearchMode === 'gameId' && lichessSelectedGame?.ongoing && (
+                        <button className="cga-button cga-button-quiet" type="button" onClick={() => void trackSelectedLichessMatch()} disabled={lichessLoading}>
+                          Track live match
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+                {lichessMessage && <div className="cga-input-help" role="status">{lichessMessage}</div>}
+                {lichessError && <div className="cga-inline-warning" role="status">{lichessError}</div>}
+                {lichessLiveGame && (
+                  <div className="cga-live-match-card">
+                    <div className="cga-live-match-head">
+                      <strong>{lichessLiveGame.ongoing ? 'LIVE MATCH VIEWER' : 'MATCH FINISHED'}</strong>
+                      <span className={lichessLiveGame.ongoing ? 'is-live' : 'is-finished'}>{lichessLiveGame.ongoing ? 'DELAYED FEED' : 'FINAL'}</span>
+                    </div>
+                    <p>{lichessLiveGame.white.username} vs {lichessLiveGame.black.username}</p>
+                    <small>{lichessLiveGame.speed.toUpperCase()} · {lichessLiveGame.id} · {lichessLiveUpdatedAt ? 'Updated ' + new Date(lichessLiveUpdatedAt).toLocaleTimeString() : 'Connecting…'}</small>
+                    {lichessLiveGame.ongoing ? (
+                      <div className="cga-live-fairplay-note">Read-only public viewer. Moves are delayed by Lichess; engine lines and coaching are paused until the game is over.</div>
+                    ) : (
+                      <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => {
+                        setPgnText(lichessLiveGame.pgn)
+                        void runAnalysis(lichessLiveGame.pgn, { white: lichessLiveGame.white.username, black: lichessLiveGame.black.username })
+                      }} disabled={busy}>Analyse finished match</button>
+                    )}
+                  </div>
+                )}
+                <div className="cga-chesscom-footnote">Lichess public API · no account credentials requested. Ongoing games may be delayed by several moves for fair-play protection.</div>
+              </div>
+            )}
+          </section>
           <section className="cga-panel cga-engine-panel">
             <div className="cga-panel-heading">
               <span>ENGINE ANALYSIS</span>

@@ -917,7 +917,6 @@ export default function App() {
       setLichessError('Select a Lichess match first.')
       return
     }
-    setLichessLiveUsername(lichessSearchValue.trim())
     setLichessError('')
     setLichessMessage('')
     setLichessLoading(true)
@@ -1455,7 +1454,6 @@ export default function App() {
       return
     }
     setLichessLiveGame(null)
-    setLichessLiveUsername('')
     const pastedInput = (sourceOverride ?? pgnText).trim()
     if (!pastedInput) {
       setError('Paste a Chess.com PGN, a FEN position, or a public monthly archive URL, or upload a .pgn/.fen file.')

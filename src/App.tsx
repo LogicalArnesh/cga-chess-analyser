@@ -2017,6 +2017,11 @@ export default function App() {
               <span>GAME SEARCH</span>
               <span className="cga-panel-kicker">PUBLIC GAMES</span>
             </div>
+            <details className="cga-game-search-dropdown">
+              <summary>
+                <strong>Search player / game ID</strong>
+                <small>{gameProvider === 'chesscom' ? 'Chess.com username' : 'Lichess username or 8-character ID'}</small>
+              </summary>
             <label className="cga-field-label">Platform
               <select className="cga-field" value={gameProvider} onChange={(event) => {
                 setGameProvider(event.target.value as 'chesscom' | 'lichess')
@@ -2223,6 +2228,7 @@ export default function App() {
                 <div className="cga-chesscom-footnote">Lichess public API · no account credentials requested. Ongoing games may be delayed by several moves for fair-play protection.</div>
               </div>
             )}
+            </details>
           </section>
           <section className="cga-panel cga-engine-panel">
             <div className="cga-panel-heading">
@@ -2263,7 +2269,9 @@ export default function App() {
               ))}
               {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : settings.engineBuild === 'full' ? 'Loading the Full neural network. First load can take longer…' : 'Engine initialising…'}</div>}
             </div>
-            <div className="cga-engine-compare-card">
+            <details className="cga-engine-compare-details">
+              <summary><strong>ENGINE BUILD COMPARISON</strong><small>Stockfish 19 Lite vs Full · same position</small></summary>
+              <div className="cga-engine-compare-card">
               <div className="cga-report-section-label">ENGINE BUILD COMPARISON</div>
               <p>Compare the two installed Stockfish 19 builds on this exact board position. These are Full and Lite builds of Stockfish, not separate engine brands.</p>
               <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => void compareStockfishBuilds()} disabled={!analysis || busy || engineCompareBusy}>
@@ -2288,7 +2296,8 @@ export default function App() {
               ) : (
                 <div className="cga-empty-state">No comparison recorded for this position yet.</div>
               )}
-            </div>
+              </div>
+            </details>
               </>
             )}
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>

@@ -1001,6 +1001,12 @@ export default function App() {
             accuracyWhite:analysis.accuracy.white,accuracyBlack:analysis.accuracy.black,
             blunders:analysis.stats.white.blunder+analysis.stats.black.blunder,
             mistakes:analysis.stats.white.mistake+analysis.stats.black.mistake,
+             inaccuracies:analysis.stats.white.inaccuracy+analysis.stats.black.inaccuracy,
+             brilliants:analysis.stats.white.brilliant+analysis.stats.black.brilliant,
+             greatMoves:analysis.stats.white.great+analysis.stats.black.great,
+             bestMoves:analysis.stats.white.best+analysis.stats.black.best,
+             engineBuild:'Stockfish 19 '+(analysis.engineBuild==='full'?'Full':'Lite'),
+             engineComparison:analysis.engineComparison || [],
           },
         }),
       })

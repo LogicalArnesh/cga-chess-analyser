@@ -105,6 +105,21 @@ function reportEmail(white:string,black:string,result:string,date:string,summary
   const accuracyBlack=Math.max(0,Math.min(100,Number(summary.accuracyBlack)||0))
   const blunders=Math.max(0,Math.min(1000,Number(summary.blunders)||0))
   const mistakes=Math.max(0,Math.min(1000,Number(summary.mistakes)||0))
+  const inaccuracies=Math.max(0,Math.min(1000,Number(summary.inaccuracies)||0))
+  const brilliants=Math.max(0,Math.min(1000,Number(summary.brilliants)||0))
+  const greatMoves=Math.max(0,Math.min(1000,Number(summary.greatMoves)||0))
+  const bestMoves=Math.max(0,Math.min(1000,Number(summary.bestMoves)||0))
+  const engineBuild=safe(summary.engineBuild,16)
+  const comparison=Array.isArray(summary.engineComparison)?summary.engineComparison.slice(0,2).filter((item)=>item&&typeof item==='object') as Array<Record<string,unknown>>:[]
+  const comparisonRows=comparison.map((item)=>{
+    const build=item.build==='full'?'Stockfish 19 Full':'Stockfish 19 Lite'
+    const cp=Number(item.scoreWhite)
+    const score=Number.isFinite(cp)?(Math.abs(cp)>9000?(cp>0?'M':'-M')+Math.max(1,Math.round((10000-Math.abs(cp))/10)):(cp>0?'+':'')+(cp/100).toFixed(2)):'—'
+    const depth=Math.max(0,Math.min(99,Number(item.depth)||0))
+    const nps=Math.max(0,Math.min(1_000_000_000,Number(item.nps)||0))
+    const nodes=Math.max(0,Math.min(1_000_000_000_000,Number(item.nodes)||0))
+    return '<tr><td style="padding:8px;border-bottom:1px solid #e0edf4">'+esc(build)+'</td><td style="padding:8px;border-bottom:1px solid #e0edf4"><b>'+esc(score)+'</b></td><td style="padding:8px;border-bottom:1px solid #e0edf4">'+depth+'</td><td style="padding:8px;border-bottom:1px solid #e0edf4">'+(nps?nps.toLocaleString():'—')+'</td><td style="padding:8px;border-bottom:1px solid #e0edf4">'+(nodes?nodes.toLocaleString():'—')+'</td></tr>'
+  }).join('')
   const subject='CGA Chess Studio — '+white+' vs '+black
   const html=[
     '<div style="margin:0;background:#eaf6fc;padding:32px 12px;font-family:Arial,sans-serif;color:#132b43">',
@@ -117,8 +132,10 @@ function reportEmail(white:string,black:string,result:string,date:string,summary
     '<table style="width:100%;border-collapse:collapse;margin:20px 0"><tr>',
     '<td style="padding:17px;background:#eef8fd;border-radius:10px"><div style="font-size:10px;color:#54718b">WHITE ACCURACY</div><b style="font-size:26px;color:#0873aa">'+accuracyWhite+'%</b></td>',
     '<td style="width:12px"></td><td style="padding:17px;background:#eef8fd;border-radius:10px"><div style="font-size:10px;color:#54718b">BLACK ACCURACY</div><b style="font-size:26px;color:#0873aa">'+accuracyBlack+'%</b></td></tr></table>',
-    '<p style="font-size:13px;color:#38546b">Critical moments: <b>'+blunders+' blunders</b> and <b>'+mistakes+' mistakes</b>.</p>',
-    '<p style="font-size:13px;color:#38546b">The attached report contains the complete move-by-move review, engine suggestions, accuracy and annotated clock context.</p>',
+    '<p style="font-size:13px;color:#38546b">Critical moments: <b>'+blunders+' blunders</b>, <b>'+mistakes+' mistakes</b> and <b>'+inaccuracies+' inaccuracies</b>.</p>',
+    '<div style="padding:13px 15px;margin:18px 0;background:#f5faff;border:1px solid #e0edf4;border-radius:10px"><b style="font-size:11px;color:#31516a">MOVE QUALITY</b><p style="font-size:12px;color:#38546b;line-height:1.7;margin:8px 0 0">Brilliant: <b>'+brilliants+'</b> · Great: <b>'+greatMoves+'</b> · Best: <b>'+bestMoves+'</b> · Engine build: <b>'+esc(engineBuild||'Stockfish 19')+'</b></p></div>',
+    comparisonRows?'<div style="margin:18px 0"><b style="font-size:11px;color:#31516a">STOCKFISH BUILD COMPARISON</b><table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:11px;color:#38546b"><tr style="background:#f2f8fc"><th align="left" style="padding:8px">Build</th><th align="left" style="padding:8px">Eval</th><th align="left" style="padding:8px">Depth</th><th align="left" style="padding:8px">N/s</th><th align="left" style="padding:8px">Nodes</th></tr>'+comparisonRows+'</table><p style="font-size:10px;color:#657d90">Full and Lite are two builds of Stockfish 19, not separate engine families.</p></div>':'',
+    '<p style="font-size:13px;color:#38546b">The attached report contains the evaluation graph, engine search charts, complete move-by-move review, critical moments, and any saved engine-build comparison.</p>',
     '<p style="padding:15px;background:#f2f8fc;border-left:3px solid #6ccdf3;font-size:12px;line-height:1.55;color:#526a80">Engine alignment and clock speed are review context only. A single PGN cannot establish cheating or intent.</p>',
     '<hr style="border:0;border-top:1px solid #e0edf4;margin:25px 0"><p style="font-size:11px;color:#657d90">CGA Chess Studio / CGA Analyser by Arnesh<br>Copyright © 2026 Arnesh. All rights reserved.</p>',
     '</div></div></div>',

@@ -154,6 +154,10 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       }
       const raw = await response.json() as LichessRawGame
       const game = mapGame(raw)
+      if (game.variant !== 'standard') {
+        send(res, 422, { error: 'Only standard chess games can be opened in CGA.' })
+        return
+      }
       if (!game.id || !game.pgn || game.pgn.length > MAX_PGN) {
         send(res, 422, { error: 'This Lichess game did not include a usable standard PGN.' })
         return
@@ -189,6 +193,10 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       }
       const raw = await response.json() as LichessRawGame
       const game = mapGame(raw)
+      if (game.variant !== 'standard') {
+        send(res, 422, { error: 'The current match is not standard chess.' })
+        return
+      }
       if (!game.id || !game.pgn || game.pgn.length > MAX_PGN) {
         send(res, 404, { error: 'No usable public current game was returned for this player.' })
         return

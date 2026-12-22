@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
+import { AnalysisCharts } from './components/AnalysisCharts'
 import { PublicPages, type SitePage } from './components/PublicPages'
 import { useEngine } from './hooks/useEngine'
+import { getEngine } from './lib/engine'
 import { analyseGame, classifyLiveMoveLoss, formatEval } from './lib/analysis'
 import {
   deleteAnalysis,
@@ -25,7 +27,7 @@ import {
 import { downloadBlob } from './lib/download'
 import { downloadJson, downloadPgn } from './lib/pgn'
 import { buildAnalysisPdf, downloadPdf } from './lib/pdf-report'
-import type { AnalyzedMove, EngineLine, GameAnalysis, SavedGame } from './types/chess'
+import type { AnalyzedMove, EngineBuild, EngineBuildComparison, EngineLine, GameAnalysis, SavedGame } from './types/chess'
 import { uid } from './lib/id'
 import { CLASSIFICATION_LABELS, type MoveClassification } from './types/chess'
 import { ClassificationBadge } from './components/ClassificationBadge'
@@ -194,6 +196,8 @@ export default function App() {
   const [emailProvider, setEmailProvider] = useState('')
   const [emailSender, setEmailSender] = useState('')
   const [emailStatus, setEmailStatus] = useState('')
+  const [engineCompareBusy, setEngineCompareBusy] = useState(false)
+  const [engineCompareError, setEngineCompareError] = useState('')
   const [liveMoveReviews, setLiveMoveReviews] = useState<LiveMoveReview[]>([])
   const [aiReport, setAiReport] = useState('')
   const [aiReportMeta, setAiReportMeta] = useState('')
@@ -1009,6 +1013,54 @@ export default function App() {
     } finally { setEmailBusy(false) }
   }
 
+  async function compareStockfishBuilds() {
+    if (!analysis || engineCompareBusy || busy) return
+    const positionFen = fen
+    setEngineCompareBusy(true)
+    setEngineCompareError('')
+    stop()
+    const comparisons: EngineBuildComparison[] = []
+    try {
+      for (const build of ['lite', 'full'] as EngineBuild[]) {
+        const engine = getEngine(build)
+        await engine.init()
+        engine.applySettings({ depth: settings.engineDepth, multipv: 2 })
+        const lines = await engine.analysePosition(positionFen, settings.engineDepth, 450)
+        const top = lines.find((line) => line.multipv === 1) || lines[0]
+        if (!top) throw new Error('Stockfish ' + (build === 'full' ? 'Full' : 'Lite') + ' did not return a completed search.')
+        comparisons.push({
+          build,
+          scoreWhite: engineScoreForWhite(top.score, new Chess(positionFen).turn()),
+          depth: top.depth,
+          nodes: top.nodes,
+          nps: top.nps,
+          timeMs: top.time,
+          bestMove: top.pv[0] || '',
+          pv: top.pv.slice(0, 8),
+        })
+      }
+      const updated: GameAnalysis = {
+        ...analysis,
+        engineComparison: comparisons,
+        engineComparisonFen: positionFen,
+      }
+      setAnalysis(updated)
+      saveAnalysis(updated)
+      setAnalyses(loadAnalyses())
+      showToast('Stockfish Lite and Full comparison saved')
+    } catch (reason) {
+      setEngineCompareError(reason instanceof Error ? reason.message : 'Engine comparison could not be completed.')
+    } finally {
+      try {
+        getEngine(settings.engineBuild).applySettings({ depth: settings.engineDepth, multipv: settings.multipv })
+        startInfinite(positionFen)
+      } catch {
+        // The live engine panel will recover on its next position update.
+      }
+      setEngineCompareBusy(false)
+    }
+  }
+
   async function loadChessComMonth(year: number, month: number, username = chessComUsername.trim(), requestId?: number) {
     if (!username) return
     const activeRequest = requestId ?? ++chessComRequestIdRef.current
@@ -1728,6 +1780,12 @@ export default function App() {
                 </div>
               </div>
 
+              <AnalysisCharts
+                analysis={analysis}
+                selectedMoveIndex={reviewIdx}
+                onSelectMove={goToMove}
+              />
+
               <div className="cga-report-section-label">MOVE QUALITY BREAKDOWN</div>
               <div className="cga-classification-summary">
                 {(Object.keys(CLASSIFICATION_LABELS) as MoveClassification[]).map((key) => (
@@ -1845,6 +1903,32 @@ export default function App() {
                 </div>
               ))}
               {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : settings.engineBuild === 'full' ? 'Loading the Full neural network. First load can take longer…' : 'Engine initialising…'}</div>}
+            </div>
+            <div className="cga-engine-compare-card">
+              <div className="cga-report-section-label">ENGINE BUILD COMPARISON</div>
+              <p>Compare the two installed Stockfish 19 builds on this exact board position. These are Full and Lite builds of Stockfish, not separate engine brands.</p>
+              <button className="cga-button cga-button-primary cga-button-full" type="button" onClick={() => void compareStockfishBuilds()} disabled={!analysis || busy || engineCompareBusy}>
+                {engineCompareBusy ? 'Comparing Stockfish builds…' : 'Compare Lite vs Full on this position'}
+              </button>
+              {engineCompareBusy && <small className="cga-field-help">Running two sequential local searches. The first Full build may need its larger neural network loaded.</small>}
+              {engineCompareError && <div className="cga-inline-warning" role="status">{engineCompareError}</div>}
+              {analysis?.engineComparison?.length && analysis.engineComparisonFen === fen ? (
+                <div className="cga-engine-compare-results">
+                  {analysis.engineComparison.map((item) => (
+                    <div className={'cga-engine-compare-result ' + (item.build === 'full' ? 'is-full' : 'is-lite')} key={item.build}>
+                      <div><strong>Stockfish 19 {item.build === 'full' ? 'Full' : 'Lite'}</strong><span>DEPTH {item.depth}</span></div>
+                      <b>{formatEval(item.scoreWhite)}</b>
+                      <small>{item.nodes === undefined ? '—' : item.nodes.toLocaleString()} nodes · {item.nps === undefined ? '—' : item.nps.toLocaleString()} n/s · {item.timeMs === undefined ? '—' : item.timeMs + ' ms'}</small>
+                      <code>{item.pv.join(' ') || 'No principal variation returned'}</code>
+                    </div>
+                  ))}
+                  <small className="cga-field-help">Comparison is stored with this analysis and included in the PDF/email report.</small>
+                </div>
+              ) : analysis?.engineComparison?.length ? (
+                <div className="cga-chart-empty">A comparison is saved for another position. Run it again to compare the currently selected board position.</div>
+              ) : (
+                <div className="cga-empty-state">No comparison recorded for this position yet.</div>
+              )}
             </div>
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>

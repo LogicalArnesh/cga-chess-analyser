@@ -36,25 +36,19 @@ type Props = {
 function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet?: PieceSet }) {
   const white = piece === piece.toUpperCase()
   const type = piece.toLowerCase()
-  // Strong silhouette contrast is intentional: white pieces must remain distinct on pale squares.
-  const fill = white ? '#ffffff' : '#46505e'
-  const stroke = white ? '#22364a' : '#111e2c'
-  const strokeWidth = pieceSet === 'bold' ? (white ? 4.2 : 3.5) : pieceSet === 'minimal' ? (white ? 2.9 : 2.4) : (white ? 3.5 : 2.9)
+  const fill = white ? '#f7fbff' : '#17344b'
+  const stroke = white ? '#274b66' : '#c1dce9'
+  const strokeWidth = pieceSet === 'bold' ? 3.2 : pieceSet === 'minimal' ? 1.9 : 2.45
+  const shadow = white ? 'drop-shadow(0 2px 2px rgba(0,13,26,.62))' : 'drop-shadow(0 2px 2px rgba(0,8,19,.72))'
 
   return (
     <svg
-      viewBox="0 0 45 45"
-      width="93%"
-      height="93%"
+      viewBox="0 0 64 64"
+      width="94%"
+      height="94%"
       aria-hidden="true"
       focusable="false"
-      style={{
-        overflow: 'visible',
-        pointerEvents: 'none',
-        filter: white
-          ? 'drop-shadow(0 2px 2px rgba(0,0,0,.72))'
-          : 'drop-shadow(0 2px 2px rgba(0,0,0,.58))',
-      }}
+      style={{ overflow: 'visible', pointerEvents: 'none', filter: shadow }}
     >
       <g
         fill={fill}
@@ -66,52 +60,58 @@ function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet
       >
         {type === 'k' && (
           <>
-            <path d="M20 3h5v5h5v4h-5v4h-5v-4h-5V8h5z" />
-            <path d="M15 18h15l4 16H11z" />
-            <path d="M9 35h27v4H9z" />
-            <path d="M13 32h19" fill="none" />
+            <path d="M29 3h6v8h8v6h-8v7h-6v-7h-8v-6h8z" />
+            <path d="M24 25c1-3 4-5 8-5s7 2 8 5l3 7H21z" />
+            <path d="M23 32h18l5 18H18z" />
+            <path d="M14 51h36v6H14z" />
+            <path d="M23 30h18M21 46h22" fill="none" opacity=".6" />
           </>
         )}
         {type === 'q' && (
           <>
-            <path d="M9 10l7 7 6.5-10L29 17l7-7-3.5 16H12.5z" />
-            <circle cx="8.5" cy="8" r="2.8" />
-            <circle cx="22.5" cy="5.5" r="2.8" />
-            <circle cx="36.5" cy="8" r="2.8" />
-            <path d="M13 28h19l3 6H10z" />
-            <path d="M9 35h27v4H9z" />
+            <circle cx="13" cy="13" r="3.3" />
+            <circle cx="24" cy="8" r="3.3" />
+            <circle cx="40" cy="8" r="3.3" />
+            <circle cx="51" cy="13" r="3.3" />
+            <path d="M12 17l8 10 12-15 12 15 8-10-4 20H16z" />
+            <path d="M18 38h28l4 11H14z" />
+            <path d="M12 51h40v6H12z" />
+            <path d="M19 34h26" fill="none" opacity=".58" />
           </>
         )}
         {type === 'r' && (
           <>
-            <path d="M9 6h6v6h4V6h6v6h4V6h6v13H9z" />
-            <path d="M13 19h19l2 15H11z" />
-            <path d="M9 35h27v4H9z" />
-            <path d="M15 22h15" fill="none" />
+            <path d="M13 9h8v8h6V9h8v8h6V9h8v20H13z" />
+            <path d="M19 29h26l4 21H15z" />
+            <path d="M11 51h42v6H11z" />
+            <path d="M20 34h24M18 46h28" fill="none" opacity=".58" />
           </>
         )}
         {type === 'b' && (
           <>
-            <circle cx="22.5" cy="9" r="5.3" />
-            <path d="M20 15c-1 6-5 8-8 18h21c-3-10-7-12-8-18z" />
-            <path d="M17.5 16.5l10 10" fill="none" />
-            <path d="M9 35h27v4H9z" />
+            <circle cx="32" cy="11" r="5.5" />
+            <path d="M28 16c-1 5-5 8-9 14l-4 13h34l-4-13c-4-6-8-9-9-14z" />
+            <path d="M25 18l14 18" fill="none" strokeWidth={pieceSet === 'minimal' ? 1.5 : 2.2} />
+            <path d="M18 44h28l4 6H14z" />
+            <path d="M11 51h42v6H11z" />
           </>
         )}
         {type === 'n' && (
           <>
-            <path d="M12 35c2-6 1-12 5-17l-2-8 9 3 8 8-3 7 3 7z" />
-            <path d="M17 17l7 3 4 5" fill="none" />
-            <path d="M17 10l6-3 5 5" fill="none" />
-            <circle cx="25.5" cy="14.2" r="1.25" fill={stroke} stroke="none" />
-            <path d="M9 35h27v4H9z" />
+            <path d="M15 51c2-7 2-13 3-19l-4-10 7-2 4-10 9 5 8-1 8 9-3 7 5 8-2 13z" />
+            <path d="M24 16l8 4 8-1 5 6-7 3-10-3" fill="none" />
+            <path d="M22 13l6-7 9 5" fill="none" />
+            <path d="M43 24l-4 4" fill="none" />
+            <circle cx="39" cy="20" r="1.55" fill={stroke} stroke="none" />
+            <path d="M19 43h27M14 51h38v6H12z" />
           </>
         )}
         {type === 'p' && (
           <>
-            <circle cx="22.5" cy="10.5" r="6.1" />
-            <path d="M18 17c0 6-4 9-7 16h23c-3-7-7-10-7-16z" />
-            <path d="M9 35h27v4H9z" />
+            <circle cx="32" cy="16" r="8" />
+            <path d="M27 24c0 7-6 12-9 21h28c-3-9-9-14-9-21z" />
+            <path d="M18 45h28l4 5H14z" />
+            <path d="M11 51h42v6H11z" />
           </>
         )}
       </g>

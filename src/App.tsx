@@ -1767,7 +1767,7 @@ export default function App() {
           <div className="cga-board-heading">
             <div>
               <div className="cga-eyebrow">ANALYSIS BOARD</div>
-              <h1>{analysis ? 'Game review' : 'Study position'}</h1>
+              <h1>{isLichessLive ? 'Live match viewer' : analysis ? 'Game review' : 'Study position'}</h1>
             </div>
             <div className="cga-board-heading-actions">
               <button className="cga-icon-button" type="button" onClick={() => setOrientation((value) => value === 'white' ? 'black' : 'white')} title="Flip board" aria-label="Flip board">⇅</button>
@@ -1811,7 +1811,7 @@ export default function App() {
               <div className="cga-avatar cga-avatar-dark">B</div>
               <div className="cga-player-label">
                 <strong>{orientation === 'white' ? blackName : whiteName}</strong>
-                <small>{orientation === 'white' ? 'BLACK' : 'WHITE'} · ANALYSIS SIDE</small>
+                <small>{orientation === 'white' ? 'BLACK' : 'WHITE'} · {isLichessLive ? 'LIVE FEED' : 'ANALYSIS SIDE'}</small>
               </div>
               <div className="cga-stage-tag">{isLichessLive ? 'LICHESS LIVE · DELAYED' : 'CGA ANALYSIS'}</div>
             </div>
@@ -2354,7 +2354,7 @@ export default function App() {
 
           <section className="cga-panel cga-moves-panel">
             <div className="cga-panel-heading">
-              <span>MOVE EXPLORER</span>
+              <span>{isLichessLive ? 'LIVE MATCH MOVES' : 'MOVE EXPLORER'}</span>
               <span className="cga-count">{analysis?.moves.length || moveSans.length}</span>
             </div>
             {analysis ? (

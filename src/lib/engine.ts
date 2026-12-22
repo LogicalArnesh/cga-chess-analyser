@@ -142,6 +142,8 @@ export class StockfishEngine {
       nodes: nodesMatch ? Number(nodesMatch[1]) : undefined,
       nps: npsMatch ? Number(npsMatch[1]) : undefined,
       time: timeMatch ? Number(timeMatch[1]) : undefined,
+      tbhits: tablebaseMatch ? Number(tablebaseMatch[1]) : undefined,
+      hashfull: hashfullMatch ? Number(hashfullMatch[1]) : undefined,
     }
 
     const index = this.currentLines.findIndex((item) => item.multipv === multipv)

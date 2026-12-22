@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
+import { EngineVariationPreview } from './components/EngineVariationPreview'
 import { AnalysisCharts } from './components/AnalysisCharts'
 import { PublicPages, type SitePage } from './components/PublicPages'
 import { useEngine } from './hooks/useEngine'
@@ -2257,16 +2258,13 @@ export default function App() {
               <span><i className="cga-live-dot" /> Stockfish 19 {settings.engineBuild === 'full' ? 'Full · single-thread' : 'Lite · single-thread'}</span>
               <span>{analysing ? 'Thinking…' : ready ? 'Ready' : settings.engineBuild === 'full' ? 'Loading ~94 MB…' : 'Starting'}</span>
             </div>
-            <div className="cga-engine-lines">
-              {lines.slice(0, settings.multipv).map((line) => (
-                <div className="cga-engine-line" key={line.multipv}>
-                  <span className="cga-line-number">LINE {line.multipv}</span>
-                  <strong>{formatEval(engineScoreForWhite(line.score, chess.turn()))}</strong>
-                  <code>{line.pv.slice(0, 7).join(' ')}</code>
-                </div>
-              ))}
-              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : settings.engineBuild === 'full' ? 'Loading the Full neural network. First load can take longer…' : 'Engine initialising…'}</div>}
-            </div>
+            <EngineVariationPreview
+              fen={fen}
+              lines={linesFen === fen ? lines.slice(0, settings.multipv) : []}
+              orientation={orientation}
+              theme={settings.boardTheme}
+              pieceSet={settings.pieceSet}
+            />
             <details className="cga-engine-compare-details">
               <summary><strong>ENGINE BUILD COMPARISON</strong><small>Stockfish 19 Lite vs Full · same position</small></summary>
               <div className="cga-engine-compare-card">

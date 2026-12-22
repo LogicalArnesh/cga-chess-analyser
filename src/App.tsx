@@ -632,7 +632,7 @@ export default function App() {
       applyFen(afterFen,move.san,record)
       return true
     } catch { return false }
-  },[fen,busy,cursor,lines,linesFen,settings.engineDepth])
+  },[fen,busy,cursor,lines,linesFen,settings.engineDepth,lichessLiveGame?.ongoing])
 
   function playSan(value: string) {
     if (lichessLiveGame?.ongoing) return
@@ -2323,10 +2323,10 @@ export default function App() {
               aria-label="Question for the AI chess coach"
             />
             <div className="cga-ai-actions">
-              <button className="cga-button cga-button-primary" type="button" onClick={() => void askCoach()} disabled={aiBusy}>
+              <button className="cga-button cga-button-primary" type="button" onClick={() => void askCoach()} disabled={aiBusy || isLichessLive}>
                 {aiBusy ? 'Thinking…' : 'Ask AI coach'}
               </button>
-              <button className="cga-button" type="button" onClick={() => void askCoach('Explain the current position and give me a simple plan for both sides.')} disabled={aiBusy}>
+              <button className="cga-button" type="button" onClick={() => void askCoach('Explain the current position and give me a simple plan for both sides.')} disabled={aiBusy || isLichessLive}>
                 Explain position
               </button>
             </div>

@@ -58,6 +58,24 @@ type ChessComImportedGame = {
   white: { username: string; rating: number | null; result: string }
   black: { username: string; rating: number | null; result: string }
 }
+type LichessImportedGame = {
+  id: string
+  pgn: string
+  status: string
+  ongoing: boolean
+  rated: boolean
+  speed: string
+  variant: string
+  createdAt: number
+  lastMoveAt: number
+  winner: 'white' | 'black' | null
+  opening: string
+  white: { username: string; rating: number | null; title: string }
+  black: { username: string; rating: number | null; title: string }
+  clock: { initial: number; increment: number; totalTime: number } | null
+  clocks: number[]
+  url: string
+}
 type AiProviderEntry = {
   id: AiProviderId
   label: string
@@ -140,6 +158,7 @@ function buildPgn(sans: string[], white: string, black: string, result: string, 
 
 export default function App() {
   const [activePage, setActivePage] = useState<SitePage>('home')
+  const [lichessLiveGame, setLichessLiveGame] = useState<LichessImportedGame | null>(null)
   const [settings, setSettings] = useState<AppSettings>(() => {
     try { return loadSettings() } catch { return defaultSettings }
   })
@@ -152,7 +171,7 @@ export default function App() {
     }),
     [settings.engineDepth, settings.multipv, settings.engineBuild],
   )
-  const { ready, error: engineError, lines, linesFen, analysing, startInfinite, stop } = useEngine(engineSettings, activePage === 'studio')
+  const { ready, error: engineError, lines, linesFen, analysing, startInfinite, stop } = useEngine(engineSettings, activePage === 'studio' && !lichessLiveGame?.ongoing)
 
   const [history, setHistory] = useState<string[]>([START])
   const [moveSans, setMoveSans] = useState<string[]>([])
@@ -216,8 +235,21 @@ export default function App() {
   const [chessComNextOffset, setChessComNextOffset] = useState<number | null>(null)
   const [chessComLoadingMore, setChessComLoadingMore] = useState(false)
   const chessComRequestIdRef = useRef(0)
+  const [gameProvider, setGameProvider] = useState<'chesscom' | 'lichess'>('chesscom')
+  const [lichessSearchMode, setLichessSearchMode] = useState<'username' | 'gameId'>('username')
+  const [lichessSearchValue, setLichessSearchValue] = useState('')
+  const [lichessGames, setLichessGames] = useState<LichessImportedGame[]>([])
+  const [lichessSelectedGameId, setLichessSelectedGameId] = useState('')
+  const [lichessLoading, setLichessLoading] = useState(false)
+  const [lichessError, setLichessError] = useState('')
+  const [lichessMessage, setLichessMessage] = useState('')
+  const [lichessLiveUsername, setLichessLiveUsername] = useState('')
+  const [lichessLiveUpdatedAt, setLichessLiveUpdatedAt] = useState<number | null>(null)
+  const [toolsDrawerOpen, setToolsDrawerOpen] = useState(false)
 
   const chessComSelectedGame = chessComGames.find((game) => game.id === chessComSelectedGameId) || null
+  const lichessSelectedGame = lichessGames.find((game) => game.id === lichessSelectedGameId) || null
+  const isLichessLive = Boolean(lichessLiveGame?.ongoing)
   const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
   const archiveImport = useMemo(() => parseChessComArchiveUrl(pgnText), [pgnText])
   const pgnGames = useMemo(

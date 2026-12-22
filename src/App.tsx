@@ -764,6 +764,152 @@ export default function App() {
     }
   }
 
+  function applyLichessGameToBoard(game: LichessImportedGame) {
+    try {
+      const parsed = new Chess()
+      parsed.loadPgn(game.pgn)
+      const headers = parsed.header()
+      const base = headers.FEN || START
+      const replay = new Chess(base)
+      const verboseMoves = parsed.history({ verbose: true })
+      const positions = [base]
+      const sans: string[] = []
+      for (const move of verboseMoves) {
+        const next = replay.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' })
+        if (!next) throw new Error('A move in the public game could not be replayed.')
+        positions.push(replay.fen())
+        sans.push(next.san)
+      }
+      const white = game.white.username || headers.White || 'White'
+      const black = game.black.username || headers.Black || 'Black'
+      setStartFen(base)
+      setHistory(positions)
+      setMoveSans(sans)
+      setCursor(Math.max(0, positions.length - 1))
+      setAnalysis(null)
+      setLiveMoveReviews([])
+      setReviewIdx(-1)
+      setAiReport('')
+      setAiReportMeta('')
+      setGameId(game.id)
+      setWhiteName(white)
+      setBlackName(black)
+      setPgnText(game.pgn)
+      setLichessLiveGame(game)
+      setLichessLiveUpdatedAt(Date.now())
+      setError('')
+      return true
+    } catch (reason) {
+      setLichessError(reason instanceof Error ? reason.message : 'Could not display this Lichess game.')
+      return false
+    }
+  }
+
+  async function searchLichessGames() {
+    const value = lichessSearchValue.trim()
+    if (!value) {
+      setLichessError(lichessSearchMode === 'gameId' ? 'Enter an 8-character Lichess game ID.' : 'Enter a Lichess username.')
+      return
+    }
+    setLichessLoading(true)
+    setLichessError('')
+    setLichessMessage('')
+    setLichessGames([])
+    setLichessSelectedGameId('')
+    try {
+      const params = new URLSearchParams(lichessSearchMode === 'gameId'
+        ? { action: 'game', gameId: value }
+        : { action: 'recent', username: value })
+      const response = await fetch('/api/lichess-public-games?' + params.toString())
+      const payload = await response.json().catch(() => ({})) as {
+        game?: LichessImportedGame
+        games?: LichessImportedGame[]
+        message?: string
+        error?: string
+      }
+      if (!response.ok) throw new Error(payload.error || 'Lichess search failed.')
+      const games = payload.game ? [payload.game] : payload.games || []
+      setLichessGames(games)
+      setLichessSelectedGameId(games[0]?.id || '')
+      setLichessMessage(payload.message || (games.length ? 'Select a game to review. Recent games are listed newest first.' : 'No matching public games were returned.'))
+    } catch (reason) {
+      setLichessError(reason instanceof Error ? reason.message : 'Could not search Lichess games.')
+    } finally {
+      setLichessLoading(false)
+    }
+  }
+
+  async function findOngoingLichessMatches() {
+    const username = lichessSearchValue.trim()
+    if (lichessSearchMode !== 'username' || !username) {
+      setLichessError('Enter a Lichess username to search for ongoing matches.')
+      return
+    }
+    setLichessLoading(true)
+    setLichessError('')
+    setLichessMessage('')
+    try {
+      const params = new URLSearchParams({ action: 'ongoing', username })
+      const response = await fetch('/api/lichess-public-games?' + params.toString())
+      const payload = await response.json().catch(() => ({})) as { games?: LichessImportedGame[]; message?: string; error?: string; delayed?: boolean }
+      if (!response.ok) throw new Error(payload.error || 'Could not retrieve ongoing matches.')
+      const games = payload.games || []
+      setLichessGames(games)
+      setLichessSelectedGameId(games[0]?.id || '')
+      setLichessMessage(games.length
+        ? games.length + ' public ongoing match(es) found. Moves are intentionally delayed by Lichess for fair play.'
+        : payload.message || 'No ongoing public matches were found for this player.')
+    } catch (reason) {
+      setLichessError(reason instanceof Error ? reason.message : 'Could not retrieve ongoing matches.')
+    } finally {
+      setLichessLoading(false)
+    }
+  }
+
+  async function trackSelectedLichessMatch() {
+    const selected = lichessGames.find((game) => game.id === lichessSelectedGameId)
+    if (!selected) {
+      setLichessError('Select a Lichess match first.')
+      return
+    }
+    setLichessLiveUsername(lichessSearchValue.trim())
+    setLichessError('')
+    setLichessMessage('')
+    setLichessLoading(true)
+    stop()
+    try {
+      const params = new URLSearchParams({ action: 'game', gameId: selected.id })
+      const response = await fetch('/api/lichess-public-games?' + params.toString())
+      const payload = await response.json().catch(() => ({})) as { game?: LichessImportedGame; error?: string }
+      if (!response.ok || !payload.game) throw new Error(payload.error || 'Could not open this Lichess match.')
+      if (!payload.game.ongoing) throw new Error('This match is already finished. Choose Analyse selected game to run a full review.')
+      if (!applyLichessGameToBoard(payload.game)) return
+      setLichessMessage('Live viewer connected · public moves are delayed by Lichess. Engine assistance is paused until the match ends.')
+      showToast('Lichess live viewer connected')
+    } catch (reason) {
+      setLichessError(reason instanceof Error ? reason.message : 'Could not start the live match viewer.')
+    } finally {
+      setLichessLoading(false)
+    }
+  }
+
+  async function analyseSelectedLichessGame() {
+    const selected = lichessGames.find((game) => game.id === lichessSelectedGameId)
+    if (!selected) {
+      setLichessError('Select a Lichess game first.')
+      return
+    }
+    if (selected.ongoing) {
+      setLichessError('This match is still live. Use Track live match; full engine analysis becomes available after it finishes.')
+      return
+    }
+    setPgnText(selected.pgn)
+    setSelectedPgnIndex(0)
+    setLichessLiveGame(null)
+    setLichessLiveUsername('')
+    void runAnalysis(selected.pgn, { white: selected.white.username, black: selected.black.username })
+  }
+
   function removeSavedGame(id: string) {
     deleteGame(id)
     deleteAiMemory(id)

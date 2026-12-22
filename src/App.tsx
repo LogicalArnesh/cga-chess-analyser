@@ -584,6 +584,7 @@ export default function App() {
   }
 
   function resetBoard() {
+    if (engineCompareBusy) return
     stop()
     setHistory([START])
     setMoveSans([])
@@ -692,6 +693,7 @@ export default function App() {
   }
 
   function loadSavedGame(record: SavedGame) {
+    if (engineCompareBusy) return
     try {
       const parsed = new Chess()
       parsed.loadPgn(record.pgn)
@@ -1225,6 +1227,7 @@ export default function App() {
   }
 
   async function runAnalysis(sourceOverride?: string, playerOverrides?: { white: string; black: string }) {
+    if (engineCompareBusy) return
     const pastedInput = (sourceOverride ?? pgnText).trim()
     if (!pastedInput) {
       setError('Paste a Chess.com PGN, a FEN position, or a public monthly archive URL, or upload a .pgn/.fen file.')

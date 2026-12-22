@@ -4,7 +4,7 @@ import { BoardWithArrows } from './components/BoardWithArrows'
 import { AnalysisCharts } from './components/AnalysisCharts'
 import { PublicPages, type SitePage } from './components/PublicPages'
 import { useEngine } from './hooks/useEngine'
-import { getEngine } from './lib/engine'
+import { StockfishEngine } from './lib/engine'
 import { analyseGame, classifyLiveMoveLoss, formatEval } from './lib/analysis'
 import {
   deleteAnalysis,
@@ -1028,22 +1028,28 @@ export default function App() {
     const comparisons: EngineBuildComparison[] = []
     try {
       for (const build of ['lite', 'full'] as EngineBuild[]) {
-        const engine = getEngine(build)
-        await engine.init()
-        engine.applySettings({ depth: settings.engineDepth, multipv: 2 })
-        const lines = await engine.analysePosition(positionFen, settings.engineDepth, 450)
-        const top = lines.find((line) => line.multipv === 1) || lines[0]
-        if (!top) throw new Error('Stockfish ' + (build === 'full' ? 'Full' : 'Lite') + ' did not return a completed search.')
-        comparisons.push({
-          build,
-          scoreWhite: engineScoreForWhite(top.score, new Chess(positionFen).turn()),
-          depth: top.depth,
-          nodes: top.nodes,
-          nps: top.nps,
-          timeMs: top.time,
-          bestMove: top.pv[0] || '',
-          pv: top.pv.slice(0, 8),
-        })
+        // Use an isolated, short-lived worker: switching the shared singleton
+        // could interrupt the board analyser or its Lite fallback.
+        const comparisonEngine = new StockfishEngine(build)
+        try {
+          await comparisonEngine.init()
+          comparisonEngine.applySettings({ depth: settings.engineDepth, multipv: 2 })
+          const lines = await comparisonEngine.analysePosition(positionFen, settings.engineDepth, 450)
+          const top = lines.find((line) => line.multipv === 1) || lines[0]
+          if (!top) throw new Error('Stockfish ' + (build === 'full' ? 'Full' : 'Lite') + ' did not return a completed search.')
+          comparisons.push({
+            build,
+            scoreWhite: engineScoreForWhite(top.score, new Chess(positionFen).turn()),
+            depth: top.depth,
+            nodes: top.nodes,
+            nps: top.nps,
+            timeMs: top.time,
+            bestMove: top.pv[0] || '',
+            pv: top.pv.slice(0, 8),
+          })
+        } finally {
+          await comparisonEngine.destroy()
+        }
       }
       const updated: GameAnalysis = {
         ...analysis,
@@ -1057,12 +1063,8 @@ export default function App() {
     } catch (reason) {
       setEngineCompareError(reason instanceof Error ? reason.message : 'Engine comparison could not be completed.')
     } finally {
-      try {
-        getEngine(settings.engineBuild).applySettings({ depth: settings.engineDepth, multipv: settings.multipv })
-        startInfinite(positionFen)
-      } catch {
-        // The live engine panel will recover on its next position update.
-      }
+      // The main useEngine worker was not replaced; restart it on the exact same FEN.
+      startInfinite(positionFen)
       setEngineCompareBusy(false)
     }
   }

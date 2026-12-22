@@ -27,13 +27,13 @@ function makePreviewMoves(fen: string, pv: string[]): PreviewMove[] {
     const match = uci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
     if (!match) break
     try {
+      const number = game.moveNumber()
       const move = game.move({
         from: match[1].toLowerCase() as Square,
         to: match[2].toLowerCase() as Square,
         promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
       })
       if (!move) break
-      const number = game.moveNumber()
       moves.push({
         uci,
         san: move.san,
@@ -65,6 +65,12 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
   const ply = Math.min(selectedPly, previewMoves.length)
   const activeMove = ply > 0 ? previewMoves[ply - 1] : null
   const previewFen = activeMove?.fen || fen
+  const scoreWhite = selectedLine
+    ? (fen.split(/\\s+/)[1] === 'b' ? -selectedLine.score.value : selectedLine.score.value)
+    : 0
+  const evalLabel = selectedLine?.score.type === 'mate'
+    ? 'M' + scoreWhite
+    : (scoreWhite > 0 ? '+' : '') + (scoreWhite / 100).toFixed(2)
 
   useEffect(() => {
     if (selectedLine && selectedLine.multipv !== selectedMultipv) setSelectedMultipv(selectedLine.multipv)
@@ -116,7 +122,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
         {selectedLine ? (
           <>
             <div className="cga-variation-line-meta">
-              <strong>{selectedLine.score.type === 'mate' ? 'M' + selectedLine.score.value : (selectedLine.score.value > 0 ? '+' : '') + (selectedLine.score.value / 100).toFixed(2)}</strong>
+              <strong>{evalLabel}</strong>
               <span>DEPTH {selectedLine.depth}</span>
             </div>
             <div className="cga-variation-moves" aria-label="Click a move to preview that position">

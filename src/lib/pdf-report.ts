@@ -341,6 +341,111 @@ function performancePage(analysis: GameAnalysis, page: number, total: number) {
   return commands.join('\n')
 }
 
+function telemetryChart(
+  commands: string[],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  title: string,
+  moves: GameAnalysis['moves'],
+  getValue: (move: GameAnalysis['moves'][number]) => number | undefined,
+  formatValue: (value: number) => string,
+) {
+  rect(commands, x, y, w, h, PALE, [211, 231, 241])
+  text(commands, title.toUpperCase(), x + 12, y + h - 18, 7, 'F2', BLUE)
+  const values = moves.map((move, index) => ({ index, value: getValue(move) }))
+    .filter((entry): entry is { index: number; value: number } => entry.value !== undefined && Number.isFinite(entry.value))
+  if (!values.length) {
+    text(commands, 'Not reported by this saved analysis', x + 12, y + h / 2, 7, 'F1', MUTED)
+    return
+  }
+  const left = x + 34
+  const right = x + w - 12
+  const bottom = y + 24
+  const top = y + h - 40
+  const max = Math.max(1, ...values.map((entry) => entry.value))
+  const stride = Math.max(1, Math.ceil(values.length / 44))
+  const sampled = values.filter((entry, index) => index % stride === 0 || index === values.length - 1)
+  for (let tick = 0; tick <= 2; tick++) {
+    const value = (max * tick) / 2
+    const yy = bottom + (value / max) * (top - bottom)
+    line(commands, left, yy, right, yy, [216, 229, 237], 0.45)
+    text(commands, formatValue(value), x + 5, yy - 2, 5.7, 'F1', MUTED)
+  }
+  line(commands, left, bottom, left, top, [153, 180, 196], 0.55)
+  line(commands, left, bottom, right, bottom, [153, 180, 196], 0.55)
+  for (let index = 1; index < sampled.length; index++) {
+    const previous = sampled[index - 1]
+    const current = sampled[index]
+    const x1 = left + (previous.index / Math.max(1, moves.length - 1)) * (right - left)
+    const x2 = left + (current.index / Math.max(1, moves.length - 1)) * (right - left)
+    const y1 = bottom + (previous.value / max) * (top - bottom)
+    const y2 = bottom + (current.value / max) * (top - bottom)
+    commands.push(color(CYAN) + ' RG 1.35 w ' + x1.toFixed(2) + ' ' + y1.toFixed(2) + ' m ' + x2.toFixed(2) + ' ' + y2.toFixed(2) + ' l S')
+  }
+  const latest = values[values.length - 1]
+  text(commands, 'LATEST  ' + formatValue(latest.value), x + 12, y + 8, 6.2, 'F2', NAVY)
+}
+
+function engineTelemetryPage(analysis: GameAnalysis, page: number, total: number) {
+  const commands: string[] = []
+  header(commands, 'ENGINE SEARCH TELEMETRY', page, total)
+  text(commands, 'PER-POSITION STOCKFISH SEARCH METRICS', 42, 680, 8, 'F2', BLUE)
+  text(commands, 'Each point is measured from the resulting position after the corresponding played move.', 42, 665, 7.1, 'F1', MUTED)
+  const cells = [
+    { x: 38, y: 408, title: 'Search depth', get: (move: GameAnalysis['moves'][number]) => move.searchDepth ?? move.depth, format: (value: number) => String(Math.round(value)) },
+    { x: 314, y: 408, title: 'Nodes searched', get: (move: GameAnalysis['moves'][number]) => move.searchNodes, format: (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + 'M' : value >= 1_000 ? (value / 1_000).toFixed(1) + 'k' : String(Math.round(value)) },
+    { x: 38, y: 144, title: 'Search time (ms)', get: (move: GameAnalysis['moves'][number]) => move.searchTimeMs, format: (value: number) => value >= 1000 ? (value / 1000).toFixed(1) + 's' : Math.round(value) + 'ms' },
+    { x: 314, y: 144, title: 'Nodes per second', get: (move: GameAnalysis['moves'][number]) => move.searchNps, format: (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + 'M' : value >= 1_000 ? (value / 1_000).toFixed(1) + 'k' : String(Math.round(value)) },
+  ]
+  for (const cell of cells) telemetryChart(commands, cell.x, cell.y, 260, 236, cell.title, analysis.moves, cell.get, cell.format)
+  const tablebase = analysis.moves.filter((move) => move.searchTablebaseHits !== undefined)
+  text(commands, 'TABLEBASE HITS', 42, 119, 7, 'F2', BLUE)
+  text(commands, tablebase.length
+    ? tablebase.reduce((sum, move) => sum + (move.searchTablebaseHits || 0), 0) + ' hits recorded across ' + tablebase.length + ' positions.'
+    : 'No tablebase-hit data was reported. It is not inferred or replaced with zero.', 42, 104, 7, 'F1', MUTED)
+  text(commands, 'Engine measurements can vary with search depth, hardware, browser resources and engine build.', 42, 83, 6.5, 'F1', MUTED)
+  return commands.join('\n')
+}
+
+function engineComparisonPage(analysis: GameAnalysis, page: number, total: number) {
+  const commands: string[] = []
+  header(commands, 'ENGINE BUILD COMPARISON', page, total)
+  text(commands, 'SAME POSITION · TWO STOCKFISH 19 BUILDS', 42, 680, 8, 'F2', BLUE)
+  text(commands, analysis.engineComparisonFen ? 'FEN  ' + analysis.engineComparisonFen.slice(0, 78) : 'Saved comparison position', 42, 665, 6.1, 'F1', MUTED)
+  const comparisons = analysis.engineComparison || []
+  comparisons.forEach((item, index) => {
+    const x = 38 + index * 276
+    rect(commands, x, 430, 260, 200, PALE, [211, 231, 241])
+    text(commands, 'STOCKFISH 19 ' + (item.build === 'full' ? 'FULL' : 'LITE'), x + 14, 606, 8, 'F2', BLUE)
+    text(commands, score(item.scoreWhite), x + 14, 557, 25, 'F2', NAVY)
+    text(commands, 'WHITE-PERSPECTIVE EVALUATION', x + 14, 540, 6, 'F2', MUTED)
+    const details = [
+      'Depth: ' + item.depth,
+      'Nodes: ' + (item.nodes === undefined ? 'not reported' : item.nodes.toLocaleString()),
+      'Speed: ' + (item.nps === undefined ? 'not reported' : item.nps.toLocaleString() + ' n/s'),
+      'Time: ' + (item.timeMs === undefined ? 'not reported' : item.timeMs + ' ms'),
+      'Best move: ' + (item.bestMove || 'not returned'),
+    ]
+    details.forEach((detail, row) => text(commands, detail, x + 14, 515 - row * 17, 7, 'F1', INK))
+  })
+  if (comparisons.length < 2) {
+    text(commands, 'Only one build returned a result. Repeat the comparison after the other build is available.', 42, 392, 8, 'F1', MUTED)
+  }
+  text(commands, 'These are Lite and Full builds of Stockfish 19, not independent engine families. Results are local searches of the same position.', 42, 382, 7, 'F1', MUTED)
+  comparisons.forEach((item, index) => {
+    const x = 42 + index * 276
+    text(commands, 'PRINCIPAL VARIATION · ' + (item.build === 'full' ? 'FULL' : 'LITE'), x, 342, 7, 'F2', BLUE)
+    wrap(item.pv.join(' ') || 'No principal variation recorded.', 48).slice(0, 6).forEach((row, rowIndex) =>
+      text(commands, row, x, 323 - rowIndex * 13, 7, 'F1', INK))
+  })
+  rect(commands, 38, 47, 536, 34, [239, 247, 251], [205, 226, 238])
+  wrap('A higher score or deeper search on one run is not a tournament result. Build, time budget, and hardware affect this position-level comparison.', 112)
+    .slice(0, 2).forEach((row, index) => text(commands, row, 50, 68 - index * 11, 6.5, 'F1', MUTED))
+  return commands.join('\n')
+}
+
 function aiReviewPages(narrative: string, meta: string, firstPage: number, total: number) {
   if (!narrative.trim()) return []
   const lines: string[] = []
@@ -407,19 +512,29 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
 }
 function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
   const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 44))
+  const hasTelemetry = analysis.moves.some((move) =>
+    move.searchNodes !== undefined || move.searchNps !== undefined || move.searchTimeMs !== undefined ||
+    move.searchTablebaseHits !== undefined
+  )
+  const hasComparison = !!analysis.engineComparison?.length && !!analysis.engineComparisonFen
+  const extraPages = Number(hasTelemetry) + Number(hasComparison)
   const aiLines = aiNarrative.trim()
     ? aiNarrative.replace(/\r/g, '').split('\n').reduce((total, paragraph) => total + (paragraph.trim() ? wrap(paragraph.trim(), 104).length : 1), 0)
     : 0
   const aiPageCount = aiLines ? Math.max(1, Math.ceil(aiLines / 48)) : 0
-  const totalPages = 2 + movePageCount + aiPageCount
+  const moveFirstPage = 3 + extraPages
+  const totalPages = 2 + extraPages + movePageCount + aiPageCount
   const pageStreams = [
     overviewPage(analysis, 1, totalPages),
     performancePage(analysis, 2, totalPages),
   ]
+  let nextPage = 3
+  if (hasTelemetry) pageStreams.push(engineTelemetryPage(analysis, nextPage++, totalPages))
+  if (hasComparison) pageStreams.push(engineComparisonPage(analysis, nextPage++, totalPages))
   for (let index = 0; index < movePageCount; index++) {
-    pageStreams.push(movePages(analysis, index * 32, index + 3, totalPages))
+    pageStreams.push(movePages(analysis, index * 44, moveFirstPage + index, totalPages))
   }
-  pageStreams.push(...aiReviewPages(aiNarrative, aiMeta, movePageCount + 3, totalPages))
+  pageStreams.push(...aiReviewPages(aiNarrative, aiMeta, moveFirstPage + movePageCount, totalPages))
   const objects: string[] = []
   const pageRefs: string[] = []
   const pageCount = pageStreams.length

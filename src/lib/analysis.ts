@@ -188,6 +188,14 @@ export async function analyseGame(
         classification: classifyMove(playerLoss, playedIsBest, isForced, isSacrifice, missedWin, isSharp),
         depth: best?.depth || depth,
         pv: best?.pv,
+        // Telemetry is taken from the search of the resulting FEN, keeping
+        // chart values aligned with the board position after this move.
+        searchDepth: afterBest?.depth || undefined,
+        searchNodes: afterBest?.nodes,
+        searchNps: afterBest?.nps,
+        searchTimeMs: afterBest?.time,
+        searchTablebaseHits: afterBest?.tbhits,
+        searchHashFull: afterBest?.hashfull,
         isCheck: !!played.san.includes('+'),
         isCheckmate: !!played.san.includes('#'),
         isCapture: !!played.captured,

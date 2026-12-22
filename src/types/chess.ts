@@ -25,6 +25,13 @@ export interface AnalyzedMove {
   classification: MoveClassification
   depth: number
   pv?: string[]
+  /** UCI telemetry from the search of the resulting position. */
+  searchDepth?: number
+  searchNodes?: number
+  searchNps?: number
+  searchTimeMs?: number
+  searchTablebaseHits?: number
+  searchHashFull?: number
   isCheck?: boolean
   isCheckmate?: boolean
   isCapture?: boolean
@@ -50,6 +57,19 @@ export interface GameAnalysis {
   stats: { white: MoveStats; black: MoveStats }
   averageCentipawnLoss: { white: number; black: number }
   createdAt: number
+  engineComparison?: EngineBuildComparison[]
+  engineComparisonFen?: string
+}
+
+export interface EngineBuildComparison {
+  build: EngineBuild
+  scoreWhite: number
+  depth: number
+  nodes?: number
+  nps?: number
+  timeMs?: number
+  bestMove?: string
+  pv: string[]
 }
 
 export interface MoveStats {
@@ -84,6 +104,8 @@ export interface EngineLine {
   nodes?: number
   nps?: number
   time?: number
+  tbhits?: number
+  hashfull?: number
 }
 
 export interface SavedGame {

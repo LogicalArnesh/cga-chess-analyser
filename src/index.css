@@ -515,3 +515,84 @@ body { background: #061525; }
   color:#9bc2d4; font-size:8px; line-height:1.5; overflow-wrap:anywhere;
 }
 .cga-provider-status.is-valid { color:#8be4b8; }
+
+
+/* Interactive analysis dashboard: position-synced metrics, search telemetry and engine builds. */
+.cga-analysis-dashboard { display:grid; gap:13px; margin:15px 0 17px; }
+.cga-chart-card {
+  min-width:0; padding:14px; border:1px solid rgba(125,199,229,.22); border-radius:12px;
+  background:linear-gradient(150deg,rgba(16,55,82,.62),rgba(4,22,39,.78));
+  box-shadow:0 10px 26px rgba(0,10,20,.16);
+}
+.cga-chart-card-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+.cga-chart-card-heading h3 { margin:2px 0 4px; color:#e9f8ff; font-size:15px; letter-spacing:-.02em; }
+.cga-chart-card-heading p { margin:0; color:#91afc2; font-size:9px; line-height:1.5; }
+.cga-chart-card-heading .cga-report-section-label { display:block; margin:0 0 5px; }
+.cga-chart-engine-tag {
+  flex:0 0 auto; padding:6px 8px; border:1px solid rgba(112,209,244,.2); border-radius:6px;
+  color:#9bdef3; background:rgba(27,87,119,.28); font-size:7px; font-weight:900; letter-spacing:.09em;
+}
+.cga-chart-tabs { display:flex; flex-wrap:wrap; gap:5px; margin:13px 0 4px; padding-bottom:9px; border-bottom:1px solid rgba(125,199,229,.14); }
+.cga-chart-tabs button {
+  min-height:28px; padding:0 10px; border:1px solid rgba(125,199,229,.15); border-radius:6px;
+  background:rgba(3,20,35,.55); color:#8eafc2; font:800 8px Inter,system-ui,sans-serif; cursor:pointer;
+}
+.cga-chart-tabs button:hover:not(:disabled) { border-color:rgba(109,211,246,.55); color:#ddf6ff; }
+.cga-chart-tabs button.is-active { border-color:#62c9ed; background:linear-gradient(135deg,rgba(44,128,165,.45),rgba(25,79,112,.48)); color:#e4f8ff; box-shadow:inset 0 0 0 1px rgba(98,201,237,.14); }
+.cga-chart-tabs button:disabled { opacity:.35; cursor:not-allowed; }
+.cga-chart-unit { padding:5px 0 0 8px; color:#7397ad; font-size:8px; }
+.cga-chart-plot-wrap { min-width:0; }
+.cga-analysis-svg { display:block; width:100%; height:auto; overflow:visible; }
+.cga-chart-gridline { stroke:rgba(142,183,204,.16); stroke-width:1; stroke-dasharray:3 5; }
+.cga-chart-zero { stroke:rgba(173,223,241,.48); stroke-width:1.3; }
+.cga-chart-axis { stroke:rgba(142,183,204,.42); stroke-width:1; }
+.cga-chart-axis-label { fill:#7899ad; font:10px ui-monospace,monospace; }
+.cga-chart-line { fill:none; stroke:#67cbed; stroke-width:2.8; stroke-linecap:round; stroke-linejoin:round; filter:drop-shadow(0 0 3px rgba(65,193,235,.25)); }
+.cga-chart-point { fill:#a3e7ff; stroke:#07253b; stroke-width:1.7; cursor:pointer; outline:none; }
+.cga-chart-point.is-critical { stroke:#f7d5a2; stroke-width:1.5; }
+.cga-chart-point.is-selected { fill:#fff; stroke:#62d2f8; stroke-width:3; r:7; filter:drop-shadow(0 0 6px rgba(100,210,248,.7)); }
+.cga-chart-point:focus { stroke:#fff; stroke-width:3; }
+.cga-chart-cursor { stroke:rgba(230,249,255,.7); stroke-width:1.2; stroke-dasharray:4 4; pointer-events:none; }
+.cga-chart-legend { display:flex; flex-wrap:wrap; align-items:center; gap:7px 14px; padding:0 8px 9px; color:#92b0c2; font-size:8px; }
+.cga-chart-legend span { display:flex; align-items:center; gap:5px; }
+.cga-chart-legend strong { margin-left:auto; color:#dff7ff; font-size:8px; }
+.cga-chart-legend-line { width:15px; height:2px; border-radius:2px; background:#67cbed; }
+.cga-chart-legend-dot { width:7px; height:7px; border-radius:50%; background:#f0a25c; }
+.cga-chart-selected-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; margin-top:5px; }
+.cga-chart-selected-metrics > div { min-width:0; padding:8px; border:1px solid rgba(125,199,229,.13); border-radius:7px; background:rgba(2,17,30,.45); }
+.cga-chart-selected-metrics span { display:block; color:#82a9be; font-size:6.5px; font-weight:900; letter-spacing:.07em; }
+.cga-chart-selected-metrics strong { display:block; margin-top:4px; color:#e3f7ff; font-size:11px; overflow-wrap:anywhere; }
+.cga-chart-empty { padding:13px; color:#92b3c6; font-size:9px; line-height:1.55; border:1px dashed rgba(125,199,229,.2); border-radius:7px; background:rgba(3,19,32,.35); }
+.cga-quality-chart { display:flex; flex-direction:column; gap:14px; padding:13px 0 2px; }
+.cga-quality-side-head { display:flex; justify-content:space-between; gap:8px; margin-bottom:7px; }
+.cga-quality-side-head strong { color:#ddf4ff; font-size:10px; }
+.cga-quality-side-head span { color:#8daec1; font-size:8px; }
+.cga-quality-stacked-bar { display:flex; width:100%; height:15px; overflow:hidden; border-radius:5px; background:rgba(3,17,28,.85); border:1px solid rgba(125,199,229,.15); }
+.cga-quality-stacked-bar i { min-width:2px; height:100%; box-shadow:inset -1px 0 rgba(4,20,31,.3); }
+.cga-quality-legend { display:flex; flex-wrap:wrap; gap:6px 11px; margin-top:7px; }
+.cga-quality-legend span { display:flex; align-items:center; gap:4px; color:#a4c0cf; font-size:7px; }
+.cga-quality-legend span > i { width:6px; height:6px; border-radius:2px; }
+.cga-quality-legend b { color:#e3f5fd; }
+.cga-engine-compare-card {
+  margin-top:12px; padding:12px; border:1px solid rgba(125,199,229,.2); border-radius:10px;
+  background:linear-gradient(145deg,rgba(21,69,99,.28),rgba(8,31,52,.55));
+}
+.cga-engine-compare-card > p { margin:7px 0 10px; color:#a6c3d3; font-size:8px; line-height:1.55; }
+.cga-engine-compare-results { display:grid; gap:7px; margin-top:9px; }
+.cga-engine-compare-result { min-width:0; padding:10px; border:1px solid rgba(125,199,229,.15); border-left:3px solid #6bcbed; border-radius:7px; background:rgba(2,18,31,.56); }
+.cga-engine-compare-result.is-full { border-left-color:#9fd77c; }
+.cga-engine-compare-result > div { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+.cga-engine-compare-result > div strong { color:#e4f7ff; font-size:9px; }
+.cga-engine-compare-result > div span { color:#8db2c5; font-size:7px; font-weight:900; }
+.cga-engine-compare-result > b { display:block; margin:8px 0 3px; color:#f0fbff; font-size:22px; font-variant-numeric:tabular-nums; }
+.cga-engine-compare-result > small { display:block; color:#9ab9ca; font-size:7px; line-height:1.5; }
+.cga-engine-compare-result > code { display:block; margin-top:7px; color:#8ed5ef; font-size:7px; line-height:1.45; overflow-wrap:anywhere; white-space:normal; }
+.cga-engine-compare-card > .cga-field-help { display:block; margin-top:8px; }
+@media (max-width:700px) {
+  .cga-chart-card { padding:10px; }
+  .cga-chart-card-heading { flex-direction:column; }
+  .cga-chart-selected-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .cga-chart-legend strong { width:100%; margin-left:0; }
+  .cga-chart-tabs { flex-wrap:nowrap; overflow-x:auto; padding-bottom:9px; }
+  .cga-engine-compare-result > b { font-size:19px; }
+}

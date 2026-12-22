@@ -134,6 +134,8 @@ export class StockfishEngine {
     const nodesMatch = line.match(/nodes (\d+)/)
     const npsMatch = line.match(/nps (\d+)/)
     const timeMatch = line.match(/time (\d+)/)
+    const tablebaseMatch = line.match(/tbhits (\d+)/)
+    const hashfullMatch = line.match(/hashfull (\d+)/)
     const entry: EngineLine = {
       multipv,
       depth,
@@ -142,6 +144,8 @@ export class StockfishEngine {
       nodes: nodesMatch ? Number(nodesMatch[1]) : undefined,
       nps: npsMatch ? Number(npsMatch[1]) : undefined,
       time: timeMatch ? Number(timeMatch[1]) : undefined,
+      tbhits: tablebaseMatch ? Number(tablebaseMatch[1]) : undefined,
+      hashfull: hashfullMatch ? Number(hashfullMatch[1]) : undefined,
     }
 
     const index = this.currentLines.findIndex((item) => item.multipv === multipv)
@@ -265,6 +269,27 @@ export class StockfishEngine {
   stop() {
     this.infiniteRequest += 1
     void this.stopActiveSearch()
+  }
+
+  /** Dispose an isolated comparison worker without touching the shared engine singleton. */
+  async destroy(): Promise<void> {
+    this.infiniteRequest += 1
+    try {
+      await this.stopActiveSearch()
+    } catch {
+      // The worker is about to be terminated; cleanup should still complete.
+    }
+    if (this.activeSearch) {
+      clearTimeout(this.activeSearch.timer)
+      this.activeSearch = null
+    }
+    this.infiniteSearch = null
+    this.worker?.terminate()
+    this.worker = null
+    this.ready = false
+    this.initPromise = null
+    this.currentFen = null
+    this.currentLines = []
   }
 
   onUpdate(callback: (lines: EngineLine[], fen: string | null) => void) {

@@ -86,6 +86,10 @@ for (let index = 0; index < 40; index++) {
     classification: ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder', 'missed'][index % 10],
     depth: 20,
     pv: [],
+    searchDepth: 18 + (index % 3),
+    searchNodes: 12000 + index * 750,
+    searchNps: 55000 + index * 950,
+    searchTimeMs: 190 + index * 5,
     elapsedSeconds: index % 3 === 0 ? 2.4 : undefined,
     clockRemainingSeconds: index % 3 === 0 ? 58.1 : undefined,
     timestamp: index % 5 === 0 ? '2026-12-16T07:03:21Z' : undefined,
@@ -109,6 +113,11 @@ const sample = {
   accuracy: { white: 92, black: 89 },
   stats,
   averageCentipawnLoss: { white: 14, black: 21 },
+  engineComparisonFen: game.fen(),
+  engineComparison: [
+    { build: 'lite', scoreWhite: 45, depth: 18, nodes: 250000, nps: 900000, timeMs: 280, bestMove: 'e2e4', pv: ['e2e4', 'e7e5'] },
+    { build: 'full', scoreWhite: 62, depth: 20, nodes: 820000, nps: 1200000, timeMs: 420, bestMove: 'e2e4', pv: ['e2e4', 'e7e5'] },
+  ],
   createdAt: Date.now(),
 }
 const blob = buildAnalysisPdf(sample, 'This is a long AI review fixture to confirm that the PDF wraps report text cleanly and keeps the complete output inside the report layout. '.repeat(3))
@@ -117,12 +126,15 @@ const bytes = Buffer.from(await blob.arrayBuffer())
 const pdf = bytes.toString('latin1')
 assert.ok(pdf.startsWith('%PDF-1.4'), 'PDF header must be present')
 assert.ok(pdf.endsWith('%%EOF'), 'PDF must have a valid EOF marker')
-assert.match(pdf, /\/Count 4\b/, '40 plies plus AI review should generate overview, performance, move review and AI section')
+assert.match(pdf, /\/Count 6\b/, '40 plies with telemetry, engine comparison and AI review should include all six report sections')
 assert.match(pdf, /Brilliant/, 'Classification names must be in the report')
 assert.match(pdf, /Missed Win/, 'Missed-win classification must be in the report')
 assert.match(pdf, /\?\!/, 'Inaccuracy mark must be included')
 assert.match(pdf, /\?\?/, 'Blunder mark must be included')
 assert.match(pdf, /POSITION EVALUATION/, 'The performance page must include an evaluation graph')
+assert.match(pdf, /ENGINE SEARCH TELEMETRY/, 'Engine search metrics should have a dedicated chart page')
+assert.match(pdf, /ENGINE BUILD COMPARISON/, 'The saved Lite/Full comparison should be included in the PDF')
+assert.match(pdf, /STOCKFISH 19 FULL/, 'The comparison must clearly identify the Full Stockfish build')
 assert.match(pdf, /AI-GENERATED GAME COMMENTARY/, 'The AI review must have a dedicated report section')
 assert.match(pdf, /This is a long AI review fixture/, 'AI report text must be included in the PDF')
 assert.match(pdf, /White avg: 0:02 \\| 7 timed moves/, 'Clock separators must be printable, not replacement question marks')

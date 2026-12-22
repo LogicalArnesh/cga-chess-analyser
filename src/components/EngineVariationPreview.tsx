@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Chess, type Square } from 'chess.js'
+import type { EngineLine } from '../types/chess'
+import type { BoardTheme, PieceSet } from '../lib/storage'
+import { BoardWithArrows } from './BoardWithArrows'
+
+type PreviewMove = {
+  uci: string
+  san: string
+  label: string
+  fen: string
+  lastMove: { from: string; to: string }
+}
+
+type Props = {
+  fen: string
+  lines: EngineLine[]
+  orientation: 'white' | 'black'
+  theme: BoardTheme
+  pieceSet: PieceSet
+}
+
+function makePreviewMoves(fen: string, pv: string[]): PreviewMove[] {
+  const game = new Chess(fen)
+  const moves: PreviewMove[] = []
+  for (const uci of pv) {
+    const match = uci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+    if (!match) break
+    try {
+      const move = game.move({
+        from: match[1].toLowerCase() as Square,
+        to: match[2].toLowerCase() as Square,
+        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+      })
+      if (!move) break
+      const number = game.moveNumber()
+      moves.push({
+        uci,
+        san: move.san,
+        label: (move.color === 'w' ? number + '. ' : number + '... ') + move.san,
+        fen: game.fen(),
+        lastMove: { from: move.from, to: move.to },
+      })
+    } catch {
+      break
+    }
+  }
+  return moves
+}
+
+export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSet }: Props) {
+  const [selectedMultipv, setSelectedMultipv] = useState(1)
+  const [selectedPly, setSelectedPly] = useState(1)
+
+  useEffect(() => {
+    setSelectedMultipv(1)
+    setSelectedPly(1)
+  }, [fen])
+
+  const selectedLine = lines.find((line) => line.multipv === selectedMultipv) || lines[0]
+  const previewMoves = useMemo(
+    () => selectedLine ? makePreviewMoves(fen, selectedLine.pv) : [],
+    [fen, selectedLine],
+  )
+  const ply = Math.min(selectedPly, previewMoves.length)
+  const activeMove = ply > 0 ? previewMoves[ply - 1] : null
+  const previewFen = activeMove?.fen || fen
+
+  useEffect(() => {
+    if (selectedLine && selectedLine.multipv !== selectedMultipv) setSelectedMultipv(selectedLine.multipv)
+  }, [selectedLine, selectedMultipv])
+
+  return (
+    <section className="cga-variation-preview" aria-label="Engine variation board preview">
+      <div className="cga-variation-board-column">
+        <div className="cga-variation-heading">
+          <strong>ENGINE LINE PREVIEW</strong>
+          <span>NOT A PLAYED MOVE</span>
+        </div>
+        <div className="cga-variation-board">
+          <BoardWithArrows
+            fen={previewFen}
+            size={224}
+            orientation={orientation}
+            arrows={[]}
+            lastMove={activeMove?.lastMove || null}
+            interactive={false}
+            theme={theme}
+            pieceSet={pieceSet}
+          />
+        </div>
+        <div className="cga-variation-stepper">
+          <button type="button" onClick={() => setSelectedPly(0)} disabled={!previewMoves.length || ply === 0} aria-label="Show position before variation">↤</button>
+          <button type="button" onClick={() => setSelectedPly(Math.max(0, ply - 1))} disabled={ply === 0} aria-label="Previous variation move">‹</button>
+          <span>{ply}/{previewMoves.length} plies</span>
+          <button type="button" onClick={() => setSelectedPly(Math.min(previewMoves.length, ply + 1))} disabled={ply >= previewMoves.length} aria-label="Next variation move">›</button>
+          <button type="button" onClick={() => setSelectedPly(previewMoves.length)} disabled={!previewMoves.length || ply === previewMoves.length} aria-label="Show end of variation">↦</button>
+        </div>
+      </div>
+
+      <div className="cga-variation-lines-column">
+        <div className="cga-variation-tabs" role="tablist" aria-label="Engine principal variations">
+          {lines.slice(0, 4).map((line) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedLine?.multipv === line.multipv}
+              className={selectedLine?.multipv === line.multipv ? 'is-active' : ''}
+              key={line.multipv}
+              onClick={() => { setSelectedMultipv(line.multipv); setSelectedPly(1) }}
+            >
+              Line {line.multipv}
+            </button>
+          ))}
+        </div>
+        {selectedLine ? (
+          <>
+            <div className="cga-variation-line-meta">
+              <strong>{selectedLine.score.type === 'mate' ? 'M' + selectedLine.score.value : (selectedLine.score.value > 0 ? '+' : '') + (selectedLine.score.value / 100).toFixed(2)}</strong>
+              <span>DEPTH {selectedLine.depth}</span>
+            </div>
+            <div className="cga-variation-moves" aria-label="Click a move to preview that position">
+              {previewMoves.map((move, index) => (
+                <button
+                  type="button"
+                  key={move.uci + '-' + index}
+                  className={index + 1 === ply ? 'is-active' : ''}
+                  onClick={() => setSelectedPly(index + 1)}
+                  title={'Preview after ' + move.label}
+                >
+                  {move.label}
+                </button>
+              ))}
+              {!previewMoves.length && <span className="cga-variation-empty">Waiting for Stockfish principal variation…</span>}
+            </div>
+            <div className="cga-variation-note">
+              The main game board stays on the actual played position. This board only previews the selected engine line.
+            </div>
+          </>
+        ) : (
+          <div className="cga-variation-empty">Waiting for a matching-position engine evaluation…</div>
+        )}
+      </div>
+    </section>
+  )
+}

@@ -283,12 +283,12 @@ export const BoardWithArrows = memo(function BoardWithArrows({
 
       <svg className="cga-arrow-layer" width={size} height={size} viewBox={'0 0 ' + size + ' ' + size} aria-hidden="true">
         <defs>
-          <marker id={markerId + '-primary'} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
-            <path d="M0,0 L7,3.5 L0,7 Z" fill="#a8e36b" />
-          </marker>
-          <marker id={markerId + '-secondary'} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
-            <path d="M0,0 L7,3.5 L0,7 Z" fill="#67c7e8" />
-          </marker>
+          {arrows.map((arrow, index) => (
+            <marker key={arrow.from + arrow.to + index} id={markerId + '-arrow-' + index}
+              markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+              <path d="M0,0 L7,3.5 L0,7 Z" fill={arrow.color || (index === 0 ? '#a8e36b' : '#67c7e8')} />
+            </marker>
+          ))}
         </defs>
         {arrows.map((arrow, index) => {
           if (!arrow.from || !arrow.to || arrow.from.length < 2 || arrow.to.length < 2) return null
@@ -308,7 +308,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
               stroke={arrow.color || (index === 0 ? '#a8e36b' : '#67c7e8')}
               strokeWidth={Math.max(4, from.cell * 0.105)}
               strokeLinecap="round"
-              markerEnd={'url(#' + markerId + (index === 0 ? '-primary)' : '-secondary)')}
+              markerEnd={'url(#' + markerId + '-arrow-' + index + ')'}
               opacity="0.9"
             />
           )

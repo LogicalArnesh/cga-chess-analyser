@@ -511,6 +511,7 @@ function movePages(analysis: GameAnalysis, start: number, page: number, total: n
 function buildPdf(analysis: GameAnalysis, aiNarrative = '', aiMeta = ''): Blob {
   const movePageCount = Math.max(1, Math.ceil(analysis.moves.length / 44))
   const hasTelemetry = analysis.moves.some((move) =>
+    move.searchDepth !== undefined || move.depth !== undefined ||
     move.searchNodes !== undefined || move.searchNps !== undefined || move.searchTimeMs !== undefined ||
     move.searchTablebaseHits !== undefined
   )

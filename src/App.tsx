@@ -196,6 +196,7 @@ export default function App() {
   const [blackName, setBlackName] = useState(settings.blackName || 'Black')
   const [gameId, setGameId] = useState(() => loadActiveGameId() || uid())
   const [showArrows, setShowArrows] = useState(true)
+  const [autoPlay, setAutoPlay] = useState(false)
   const [toast, setToast] = useState('')
   const [aiQuestion, setAiQuestion] = useState('Explain the current position and suggest a practical plan.')
   const [aiAnswer, setAiAnswer] = useState('')
@@ -410,7 +411,20 @@ export default function App() {
     }
   }, [history, cursor, ready, busy, startInfinite, stop])
 
-
+  // Review playback advances through the imported mainline without discarding its analysis.
+  useEffect(() => {
+    if (!autoPlay) return
+    const totalMoves = analysis ? analysis.moves.length : Math.max(0, history.length - 1)
+    if (cursor >= totalMoves) {
+      setAutoPlay(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      if (analysis) goToMove(cursor)
+      else setCursor(cursor + 1)
+    }, 850)
+    return () => window.clearTimeout(timer)
+  }, [autoPlay, cursor, history.length, analysis])
 
   const fen = history[cursor] || START
   const chess = useMemo(() => {
@@ -682,6 +696,7 @@ export default function App() {
   function resetBoard() {
     if (engineCompareBusy || lichessLiveGame?.ongoing) return
     stop()
+    setAutoPlay(false)
     setHistory([START])
     setMoveSans([])
     setStartFen(START)
@@ -713,17 +728,33 @@ export default function App() {
     setReviewIdx(-1)
   }
 
+  function goToEnd() {
+    if (analysis?.moves.length) {
+      goToMove(analysis.moves.length - 1)
+      return
+    }
+    setCursor(Math.max(0, history.length - 1))
+    setReviewIdx(-1)
+  }
+
   function undo() {
     if (cursor <= 0) return
+    if (analysis) {
+      goToMove(cursor - 2)
+      return
+    }
     setCursor((value) => value - 1)
-    setAnalysis(null)
     setReviewIdx(-1)
   }
 
   function redo() {
-    if (cursor >= history.length - 1) return
+    const totalMoves = analysis ? analysis.moves.length : history.length - 1
+    if (cursor >= totalMoves) return
+    if (analysis) {
+      goToMove(cursor)
+      return
+    }
     setCursor((value) => value + 1)
-    setAnalysis(null)
     setReviewIdx(-1)
   }
 
@@ -769,6 +800,32 @@ export default function App() {
   function downloadCurrentFen() {
     downloadBlob(fen + '\n', 'CGA-position.fen', 'text/plain')
     showToast('FEN position exported')
+  }
+
+  async function shareCurrentGame() {
+    try {
+      const pgn = currentPgn()
+      const shareText = [
+        'CGA Chess Studio · ' + (whiteName || 'White') + ' vs ' + (blackName || 'Black'),
+        'Current evaluation (White perspective): ' + evalText,
+        'Current position FEN: ' + fen,
+        '',
+        pgn,
+      ].join('\n')
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title: 'CGA Chess Studio game', text: shareText })
+        showToast('Game shared')
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText)
+        showToast('Game, FEN and evaluation copied')
+      } else {
+        downloadBlob(shareText, 'CGA-share.txt', 'text/plain')
+        showToast('Share text exported')
+      }
+    } catch (reason) {
+      if (reason instanceof Error && reason.name === 'AbortError') return
+      setError(reason instanceof Error ? reason.message : 'Could not share this position.')
+    }
   }
 
   function downloadPositionJson() {
@@ -1852,7 +1909,13 @@ export default function App() {
                 theme={settings.boardTheme}
                 pieceSet={settings.pieceSet}
               />
-              {!isLichessLive && <div className="cga-evaluation-label">{evalText}</div>}
+              {!isLichessLive && (
+                <div className="cga-evaluation-readout" aria-live="polite" aria-label={'Live evaluation ' + evalText + ', White perspective'}>
+                  <strong>{evalText}</strong>
+                  <span>LIVE EVAL</span>
+                  <small>WHITE POV</small>
+                </div>
+              )}
               {!isLichessLive && (currentMove || liveMoveFeedback) && (
                 <div className={'cga-live-feedback is-' + ((currentMove?.classification || liveMoveFeedback!.classification) === 'blunder' || (currentMove?.classification || liveMoveFeedback!.classification) === 'missed' ? 'danger' : (currentMove?.classification || liveMoveFeedback!.classification) === 'mistake' || (currentMove?.classification || liveMoveFeedback!.classification) === 'inaccuracy' ? 'warning' : 'good')}>
                   <div className="cga-live-feedback-head"><strong>{currentMove ? 'MOVE REVIEW' : 'LIVE MOVE REVIEW'}</strong><ClassificationBadge classification={currentMove?.classification || liveMoveFeedback!.classification!} /></div>
@@ -1875,12 +1938,16 @@ export default function App() {
           </div>
 
           <div className="cga-board-toolbar">
-            <div className="cga-toolbar-group">
-              <button className="cga-button cga-button-quiet" type="button" onClick={undo} disabled={cursor <= 0}>Undo</button>
-              <button className="cga-button cga-button-quiet" type="button" onClick={redo} disabled={cursor >= history.length - 1}>Redo</button>
-              <button className="cga-button cga-button-quiet" type="button" onClick={goToStart} disabled={isLichessLive}>Start</button>
+            <div className="cga-toolbar-group cga-move-playback-controls" aria-label="Move navigation">
+              <button className="cga-button cga-button-quiet" type="button" onClick={goToStart} disabled={cursor <= 0 || isLichessLive} title="Go to first position" aria-label="Go to first position">|◀</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={undo} disabled={cursor <= 0 || isLichessLive} title="Previous move" aria-label="Previous move">‹</button>
+              <button className="cga-button cga-button-quiet cga-playback-toggle" type="button" onClick={() => setAutoPlay((value) => !value)} disabled={(analysis?.moves.length ?? Math.max(0, history.length - 1)) === 0 || isLichessLive} title={autoPlay ? 'Pause move playback' : 'Play through moves'} aria-label={autoPlay ? 'Pause move playback' : 'Play through moves'}>{autoPlay ? 'Ⅱ' : '▶'}</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={redo} disabled={cursor >= (analysis?.moves.length ?? Math.max(0, history.length - 1)) || isLichessLive} title="Next move" aria-label="Next move">›</button>
+              <button className="cga-button cga-button-quiet" type="button" onClick={goToEnd} disabled={cursor >= (analysis?.moves.length ?? Math.max(0, history.length - 1)) || isLichessLive} title="Go to final position" aria-label="Go to final position">▶|</button>
+              <span className="cga-playback-position">{cursor}/{analysis?.moves.length ?? Math.max(0, history.length - 1)}</span>
             </div>
-            <div className="cga-toolbar-group">
+            <div className="cga-toolbar-group cga-board-export-controls">
+              <button className="cga-button cga-button-quiet" type="button" onClick={() => void shareCurrentGame()}>Share</button>
               <button className="cga-button cga-button-quiet" type="button" onClick={downloadCurrentFen}>FEN</button>
               <button className="cga-button cga-button-quiet" type="button" onClick={downloadCurrentPgn}>Export PGN</button>
             </div>
@@ -2040,7 +2107,7 @@ export default function App() {
               <span>GAME SEARCH</span>
               <span className="cga-panel-kicker">PUBLIC GAMES</span>
             </div>
-            <details open className="cga-game-search-dropdown">
+            <details className="cga-game-search-dropdown">
               <summary>
                 <strong>Search player / game ID</strong>
                 <small>{gameProvider === 'chesscom' ? 'Chess.com username' : 'Lichess username or 8-character ID'}</small>

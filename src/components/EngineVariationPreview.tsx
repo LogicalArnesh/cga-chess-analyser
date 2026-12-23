@@ -18,6 +18,7 @@ type Props = {
   orientation: 'white' | 'black'
   theme: BoardTheme
   pieceSet: PieceSet
+  showArrow?: boolean
 }
 
 function makePreviewMoves(fen: string, pv: string[]): PreviewMove[] {
@@ -48,13 +49,13 @@ function makePreviewMoves(fen: string, pv: string[]): PreviewMove[] {
   return moves
 }
 
-export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSet }: Props) {
+export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSet, showArrow = true }: Props) {
   const [selectedMultipv, setSelectedMultipv] = useState(1)
-  const [selectedPly, setSelectedPly] = useState(1)
+  const [selectedPly, setSelectedPly] = useState(0)
 
   useEffect(() => {
     setSelectedMultipv(1)
-    setSelectedPly(1)
+    setSelectedPly(0)
   }, [fen])
 
   const selectedLine = lines.find((line) => line.multipv === selectedMultipv) || lines[0]
@@ -81,14 +82,16 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
       <div className="cga-variation-board-column">
         <div className="cga-variation-heading">
           <strong>ENGINE LINE PREVIEW</strong>
-          <span>NOT A PLAYED MOVE</span>
+          <span>HYPOTHETICAL ENGINE LINE · NOT PLAYED</span>
         </div>
         <div className="cga-variation-board">
           <BoardWithArrows
             fen={previewFen}
-            size={224}
+            size={360}
             orientation={orientation}
-            arrows={[]}
+            arrows={showArrow && ply === 0 && previewMoves[0]
+              ? [{ from: previewMoves[0].uci.slice(0, 2), to: previewMoves[0].uci.slice(2, 4), color: '#a9e56f' }]
+              : []}
             lastMove={activeMove?.lastMove || null}
             interactive={false}
             theme={theme}
@@ -126,6 +129,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
               <span>DEPTH {selectedLine.depth}</span>
             </div>
             <div className="cga-variation-moves" aria-label="Click a move to preview that position">
+              <div className="cga-variation-next-move">{ply === 0 && previewMoves[0] ? 'NEXT ENGINE MOVE · ' + previewMoves[0].label : activeMove ? 'PREVIEW AFTER · ' + activeMove.label : 'CURRENT GAME POSITION'}</div>
               {previewMoves.map((move, index) => (
                 <button
                   type="button"
@@ -134,7 +138,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
                   onClick={() => setSelectedPly(index + 1)}
                   title={'Preview after ' + move.label}
                 >
-                  {move.label}
+                  {index === 0 ? <><b>BEST</b> {move.label}</> : move.label}
                 </button>
               ))}
               {!previewMoves.length && <span className="cga-variation-empty">Waiting for Stockfish principal variation…</span>}

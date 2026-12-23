@@ -1693,3 +1693,87 @@ body { color: var(--fg); }
   .cga-tools-drawer[open] > .cga-sidebar-left { grid-template-columns:minmax(0,1fr); }
   .cga-report-panel { padding:10px; }
 }
+
+
+/* Chess-analysis workspace composition: board left, game panel right,
+   move history beside the board, and the engine desk above full-width charts. */
+@media (min-width: 1101px) {
+  .cga-workspace {
+    grid-template-columns:minmax(540px,1.18fr) minmax(390px,.88fr);
+    grid-template-areas:
+      "tools tools"
+      "board-head search"
+      "board-best moves"
+      "board-stage moves"
+      "board-toolbar moves"
+      "board-position moves"
+      "engine engine"
+      "telemetry telemetry"
+      "event event"
+      "coach coach"
+      "library library"
+      "report report"
+      "footer footer";
+    column-gap:16px;
+    row-gap:11px;
+  }
+  .cga-board-column { max-width:none; }
+  .cga-game-search-panel { grid-area:search; }
+  .cga-moves-panel {
+    grid-area:moves;
+    grid-row:auto;
+    position:sticky;
+    top:76px;
+    height:min(700px,calc(100vh - 96px));
+    max-height:calc(100vh - 96px);
+  }
+  .cga-engine-panel { grid-area:engine; }
+  .cga-telemetry-panel { grid-area:telemetry; }
+  .cga-event-desk { grid-area:event; }
+  .cga-ai-panel { grid-area:coach; }
+  .cga-sidebar-right > .cga-library-panel { grid-area:library; }
+  .cga-report-panel { grid-area:report; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .cga-workspace {
+    grid-template-columns:minmax(0,1.12fr) minmax(340px,.9fr);
+    grid-template-areas:
+      "tools tools"
+      "board-head search"
+      "board-best moves"
+      "board-stage moves"
+      "board-toolbar moves"
+      "board-position moves"
+      "engine engine"
+      "telemetry telemetry"
+      "event event"
+      "coach coach"
+      "library library"
+      "report report"
+      "footer footer";
+  }
+  .cga-game-search-panel { grid-area:search; }
+  .cga-moves-panel { grid-area:moves; grid-row:auto; position:static; height:600px; max-height:600px; }
+  .cga-engine-panel { grid-area:engine; }
+  .cga-telemetry-panel { grid-area:telemetry; }
+  .cga-event-desk { grid-area:event; }
+  .cga-ai-panel { grid-area:coach; }
+  .cga-sidebar-right > .cga-library-panel { grid-area:library; }
+  .cga-report-panel { grid-area:report; }
+}
+@media (max-width: 900px) {
+  .cga-workspace {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:
+      "tools" "board-head" "board-best" "board-stage" "board-toolbar" "board-position"
+      "search" "moves" "engine" "telemetry" "event" "coach" "library" "report" "footer";
+  }
+  .cga-game-search-panel { grid-area:search; }
+  .cga-moves-panel { grid-area:moves; grid-row:auto; position:static; height:auto; max-height:none; }
+  .cga-engine-panel { grid-area:engine; }
+  .cga-telemetry-panel { grid-area:telemetry; }
+  .cga-event-desk { grid-area:event; }
+  .cga-ai-panel { grid-area:coach; }
+  .cga-sidebar-right > .cga-library-panel { grid-area:library; }
+  .cga-report-panel { grid-area:report; }
+}

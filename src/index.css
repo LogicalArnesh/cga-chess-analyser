@@ -1311,3 +1311,16 @@ body { background: #061525; }
   .cga-telemetry-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .cga-event-head h3 { font-size: 13px; }
 }
+
+.cga-variation-next-move.is-alternative { color: #8fd8f3; }
+.cga-variation-preview-after {
+  margin: 0 0 7px;
+  color: #b9d2df;
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: .06em;
+}
+.cga-variation-moves button b.is-alternative {
+  color: #08263a;
+  background: #82d4f2;
+}

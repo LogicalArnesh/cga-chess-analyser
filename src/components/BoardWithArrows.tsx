@@ -38,9 +38,9 @@ function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet
   const type = piece.toLowerCase()
   const id = useId().replace(/:/g, '')
   const strokeWidth = pieceSet === 'bold' ? 2.8 : pieceSet === 'minimal' ? 1.7 : 2.15
-  const outline = white ? '#4b5964' : '#141c24'
-  const highlight = white ? '#ffffff' : '#c8d1d6'
-  const shade = white ? '#c6cdd2' : '#3b4650'
+  const outline = white ? '#6a705f' : '#11120f'
+  const highlight = white ? '#fffdf4' : '#77786f'
+  const shade = white ? '#d8d5c8' : '#252620'
   const bodyFill = 'url(#' + id + '-body)'
   const baseFill = 'url(#' + id + '-base)'
   return (
@@ -48,10 +48,10 @@ function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet
       style={{ overflow:'visible',pointerEvents:'none',filter:'drop-shadow(0 2px 2px rgba(0,9,18,.58))',shapeRendering:'geometricPrecision' }}>
       <defs>
         <linearGradient id={id+'-body'} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={highlight}/><stop offset="42%" stopColor={white?'#e8ecef':'#828d96'}/><stop offset="100%" stopColor={shade}/>
+          <stop offset="0%" stopColor={highlight}/><stop offset="42%" stopColor={white?'#f0eee4':'#41423a'}/><stop offset="100%" stopColor={shade}/>
         </linearGradient>
         <linearGradient id={id+'-base'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={highlight}/><stop offset="48%" stopColor={white?'#d9dfe3':'#6c7882'}/><stop offset="100%" stopColor={white?'#9da8b0':'#222c35'}/>
+          <stop offset="0%" stopColor={highlight}/><stop offset="48%" stopColor={white?'#e3e0d4':'#33342d'}/><stop offset="100%" stopColor={white?'#b9b7aa':'#151610'}/>
         </linearGradient>
       </defs>
       <ellipse cx="32" cy="59" rx="20" ry="2.7" fill="#06101a" opacity=".42"/>

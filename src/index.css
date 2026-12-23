@@ -712,8 +712,8 @@ body { background: #061525; }
   max-height:calc(100vh - 128px);
   display:flex;
   flex-direction:column;
-  position:sticky;
-  top:90px;
+  position:static;
+  top:auto;
   overflow:hidden;
   border-color:rgba(111, 182, 215, .27);
   background:linear-gradient(160deg,rgba(12, 38, 60, .98),rgba(7, 25, 42, .98));
@@ -1696,9 +1696,9 @@ body { color: var(--fg); }
 
 
 /* Fixed analysis room layout: board + move history left, engine study right, telemetry below. */
-@media (min-width: 1181px) {
+@media (min-width: 1310px) {
   .cga-workspace {
-    grid-template-columns: minmax(410px, .95fr) minmax(150px, .32fr) minmax(520px, 1.35fr);
+    grid-template-columns: minmax(540px, 1.4fr) minmax(160px, .42fr) minmax(540px, 1.4fr);
     grid-template-areas:
       "tools tools tools"
       "board-head moves engine"
@@ -1718,10 +1718,11 @@ body { color: var(--fg); }
   }
   .cga-moves-panel {
     grid-row: 2 / span 5;
-    position: sticky;
-    top: 84px;
+    position: static;
+    top: auto;
     height: min(690px, calc(100vh - 108px));
     max-height: calc(100vh - 108px);
+    align-self: start;
   }
   .cga-engine-panel {
     grid-area: engine;
@@ -1754,7 +1755,7 @@ body { color: var(--fg); }
   letter-spacing: .1em;
 }
 .cga-engine-panel .cga-variation-preview {
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+  grid-template-columns: minmax(240px, .8fr) minmax(0, 1.2fr);
   align-items: start;
   gap: 10px;
   min-width: 0;
@@ -1767,7 +1768,7 @@ body { color: var(--fg); }
   border-radius: 6px;
   background: #201f1c;
 }
-.cga-engine-panel .cga-variation-board { max-width: 100%; }
+.cga-engine-panel .cga-variation-board { width:100%; max-width:224px; margin:0 auto; }
 .cga-engine-panel .cga-variation-board .cga-board-surface { width: 100% !important; }
 .cga-engine-panel .cga-variation-heading {
   display: flex;
@@ -1782,8 +1783,8 @@ body { color: var(--fg); }
 .cga-engine-panel .cga-variation-note { font-size: 7px; line-height: 1.45; }
 
 .cga-evaluation-readout {
-  width: 66px;
-  min-width: 66px;
+  width: 48px;
+  min-width: 48px;
   align-self: center;
   display: flex;
   flex-direction: column;
@@ -1839,7 +1840,7 @@ body { color: var(--fg); }
 .cga-board-export-controls { gap: 4px; }
 .cga-board-export-controls .cga-button { padding: 0 8px; }
 
-@media (max-width: 1180px) and (min-width: 901px) {
+@media (max-width: 1309px) and (min-width: 901px) {
   .cga-workspace {
     grid-template-columns: minmax(0, 1.12fr) minmax(340px, .92fr);
     grid-template-areas:
@@ -1872,7 +1873,7 @@ body { color: var(--fg); }
 
 @media (max-width: 900px) {
   .cga-engine-panel .cga-variation-preview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .cga-evaluation-readout { width: 56px; min-width: 56px; }
+  .cga-evaluation-readout { width: 46px; min-width: 46px; }
   .cga-board-toolbar { flex-wrap: wrap; }
   .cga-board-export-controls { margin-left: auto; }
 }
@@ -1882,7 +1883,7 @@ body { color: var(--fg); }
   .cga-board-toolbar { align-items: flex-start; }
   .cga-move-playback-controls { flex-wrap: wrap; }
   .cga-playback-position { align-self: center; }
-  .cga-evaluation-readout { width: 48px; min-width: 48px; padding: 7px 2px; }
+  .cga-evaluation-readout { width: 42px; min-width: 42px; padding: 7px 2px; }
   .cga-evaluation-readout strong { font-size: 10px; }
   .cga-board-export-controls .cga-button { min-height: 30px; }
 }

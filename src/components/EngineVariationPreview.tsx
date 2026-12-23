@@ -66,6 +66,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
   const ply = Math.min(selectedPly, previewMoves.length)
   const activeMove = ply > 0 ? previewMoves[ply - 1] : null
   const previewFen = activeMove?.fen || fen
+  const isBestLine = selectedLine?.multipv === 1
   const scoreWhite = selectedLine
     ? (fen.split(/\s+/)[1] === 'b' ? -selectedLine.score.value : selectedLine.score.value)
     : 0
@@ -90,7 +91,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
             size={360}
             orientation={orientation}
             arrows={showArrow && ply === 0 && previewMoves[0]
-              ? [{ from: previewMoves[0].uci.slice(0, 2), to: previewMoves[0].uci.slice(2, 4), color: '#a9e56f' }]
+              ? [{ from: previewMoves[0].uci.slice(0, 2), to: previewMoves[0].uci.slice(2, 4), color: isBestLine ? '#a9e56f' : '#67c7e8' }]
               : []}
             lastMove={activeMove?.lastMove || null}
             interactive={false}
@@ -129,10 +130,11 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
               <span>DEPTH {selectedLine.depth}</span>
             </div>
             <div className="cga-variation-moves" aria-label="Click a move to preview that position">
-              <div className="cga-variation-next-move">
+              <div className={'cga-variation-next-move' + (isBestLine ? '' : ' is-alternative')}>
                 {previewMoves[0]
-                  ? 'BEST MOVE → ' + previewMoves[0].label + ' · ' + previewMoves[0].uci.slice(0, 2) + ' → ' + previewMoves[0].uci.slice(2, 4)
-                  : 'WAITING FOR A LEGAL BEST MOVE'}
+                  ? (isBestLine ? 'BEST MOVE → ' : 'ALTERNATIVE LINE ' + selectedLine.multipv + ' → ') +
+                    previewMoves[0].label + ' · ' + previewMoves[0].uci.slice(0, 2) + ' → ' + previewMoves[0].uci.slice(2, 4)
+                  : 'WAITING FOR A LEGAL ENGINE MOVE'}
               </div>
               {activeMove && <div className="cga-variation-preview-after">PREVIEW AFTER · {activeMove.label}</div>}
               {previewMoves.map((move, index) => (
@@ -143,7 +145,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
                   onClick={() => setSelectedPly(index + 1)}
                   title={'Preview after ' + move.label}
                 >
-                  {index === 0 ? <><b>BEST</b> {move.label}</> : move.label}
+                  {index === 0 ? <><b className={isBestLine ? '' : 'is-alternative'}>{isBestLine ? 'BEST' : 'ALT ' + selectedLine.multipv}</b> {move.label}</> : move.label}
                 </button>
               ))}
               {!previewMoves.length && <span className="cga-variation-empty">Waiting for Stockfish principal variation…</span>}

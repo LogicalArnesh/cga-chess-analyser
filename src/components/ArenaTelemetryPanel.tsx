@@ -1,60 +1,59 @@
 import type { KeyboardEvent } from 'react'
-import type { EngineLine, GameAnalysis } from '../types/chess'
+import type { AnalyzedMove, EngineLine, GameAnalysis } from '../types/chess'
 import { formatEval } from '../lib/analysis'
-import { AnalysisCharts } from './AnalysisCharts'
 
-export type LiveMoveTelemetry = {
+type LiveReview = {
+  fen: string
   san: string
-  evalBeforeWhite: number | null
-  depth?: number
-  nodes?: number
-  nps?: number
-  timeMs?: number
-  tbhits?: number
+  color: 'w' | 'b'
+  loss: number
+  classification: string
+  scoreWhite: number
 }
 
 type Props = {
   analysis: GameAnalysis | null
   selectedMoveIndex: number
-  liveMoveReviews: LiveMoveTelemetry[]
+  liveMoveReviews: LiveReview[]
   currentEval: number | null
   currentLine?: EngineLine
   cursorIndex: number
   onSelectMove: (index: number) => void
-  onSelectLivePosition: (positionIndex: number) => void
+  onSelectLivePosition: (index: number) => void
+  secondaryLine?: EngineLine
+  secondaryEval?: number | null
 }
 
-function compact(value?: number) {
-  if (value === undefined || !Number.isFinite(value)) return '—'
-  if (value >= 1e9) return (value / 1e9).toFixed(2) + 'B'
-  if (value >= 1e6) return (value / 1e6).toFixed(2) + 'M'
-  if (value >= 1e3) return (value / 1e3).toFixed(1) + 'K'
-  return Math.round(value).toString()
+function compact(n?: number) {
+  if (n === undefined || n === null || Number.isNaN(n)) return '—'
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B'
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M'
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K'
+  return String(Math.round(n))
 }
 
-function elapsed(value?: number) {
-  if (value === undefined || !Number.isFinite(value)) return '—'
-  return value >= 1000 ? (value / 1000).toFixed(2) + 's' : Math.round(value) + 'ms'
+function elapsed(ms?: number) {
+  if (ms === undefined || ms === null) return '—'
+  const total = Math.max(0, Math.round(ms / 1000))
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return m + ':' + String(s).padStart(2, '0')
 }
 
 export function ArenaTelemetryPanel({
-  analysis, selectedMoveIndex, liveMoveReviews, currentEval, currentLine,
-  cursorIndex, onSelectMove, onSelectLivePosition,
+  analysis,
+  selectedMoveIndex,
+  liveMoveReviews,
+  currentEval,
+  currentLine,
+  cursorIndex,
+  onSelectMove,
+  onSelectLivePosition,
+  secondaryLine,
+  secondaryEval,
 }: Props) {
-  const selected = analysis && selectedMoveIndex >= 0 ? analysis.moves[selectedMoveIndex] : undefined
-  const maxPosition = Math.max(liveMoveReviews.length, cursorIndex, 1)
-  const points = liveMoveReviews.map((move, index) => ({
-    index, value: move.evalBeforeWhite, label: move.san,
-  }))
-  if (!analysis && currentEval !== null) points.push({
-    index: cursorIndex, value: currentEval, label: 'Current position',
-  })
-  const valid = points.filter((point): point is { index: number; value: number; label: string } => point.value !== null)
-  const bound = Math.max(200, Math.min(2500, Math.ceil(Math.max(200, ...valid.map((point) => Math.abs(point.value))) / 100) * 100))
-  const xAt = (index: number) => 32 + (index / maxPosition) * 690
-  const yAt = (value: number) => 89 - (Math.max(-bound, Math.min(bound, value)) / bound) * 62
-  const path = valid.map((point) => xAt(point.index).toFixed(1) + ',' + yAt(point.value).toFixed(1)).join(' ')
-  const metric = {
+  const selected: AnalyzedMove | undefined = analysis?.moves[selectedMoveIndex]
+  const primary = {
     eval: analysis ? (selected ? formatEval(selected.evalAfter) : '—') : currentEval === null ? '—' : formatEval(currentEval),
     depth: analysis ? selected?.searchDepth ?? selected?.depth ?? '—' : currentLine?.depth ?? '—',
     nodes: compact(analysis ? selected?.searchNodes : currentLine?.nodes),
@@ -62,69 +61,106 @@ export function ArenaTelemetryPanel({
     speed: compact(analysis ? selected?.searchNps : currentLine?.nps),
     tb: compact(analysis ? selected?.searchTablebaseHits : currentLine?.tbhits),
   }
+  const secondary = {
+    eval: analysis ? '—' : secondaryEval === null || secondaryEval === undefined ? '—' : formatEval(secondaryEval),
+    depth: secondaryLine?.depth ?? '—',
+    nodes: compact(secondaryLine?.nodes),
+    time: elapsed(secondaryLine?.time),
+    speed: compact(secondaryLine?.nps),
+    tb: compact(secondaryLine?.tbhits),
+  }
+
+  const chartPoints = analysis
+    ? analysis.moves.map((move, index) => ({ index, score: move.evalAfter / 100, label: move.san }))
+    : liveMoveReviews.map((review, index) => ({ index, score: review.scoreWhite / 100, label: review.san }))
+
+  const width = 420
+  const height = 140
+  const padX = 28
+  const padY = 16
+  const minScore = -10
+  const maxScore = 10
+  const toX = (i: number) => padX + (chartPoints.length <= 1 ? 0 : (i / (chartPoints.length - 1)) * (width - padX * 2))
+  const toY = (score: number) => {
+    const clamped = Math.max(minScore, Math.min(maxScore, score))
+    return padY + ((maxScore - clamped) / (maxScore - minScore)) * (height - padY * 2)
+  }
+  const path = chartPoints.map((point, index) => (index === 0 ? 'M' : 'L') + toX(index) + ' ' + toY(point.score)).join(' ')
 
   const handlePointKey = (event: KeyboardEvent<SVGGElement>, index: number) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      onSelectLivePosition(index)
+      if (analysis) onSelectMove(index)
+      else onSelectLivePosition(index)
     }
   }
 
   return (
-    <section className="cga-panel cga-telemetry-panel" aria-label="Engine telemetry and move graph">
-      <div className="cga-panel-heading">
-        <span>ENGINE TELEMETRY</span>
-        <span className="cga-panel-kicker">{analysis ? 'FULL GAME REVIEW' : 'CURRENT POSITION'}</span>
+    <section className="cga-panel cga-telemetry-panel cga-ccc-telemetry" aria-label="Engine telemetry and move graph">
+      <div className="cga-ccc-metrics-table-wrap">
+        <table className="cga-ccc-metrics-table">
+          <thead>
+            <tr>
+              <th>Eval</th>
+              <th>Depth</th>
+              <th>Nodes</th>
+              <th>Time</th>
+              <th>Speed</th>
+              <th>TB Hits</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="is-primary">
+              <td>{primary.eval}</td>
+              <td>{primary.depth}</td>
+              <td>{primary.nodes}</td>
+              <td>{primary.time}</td>
+              <td>{primary.speed}</td>
+              <td>{primary.tb}</td>
+            </tr>
+            <tr className="is-secondary">
+              <td>{secondary.eval}</td>
+              <td>{secondary.depth}</td>
+              <td>{secondary.nodes}</td>
+              <td>{secondary.time}</td>
+              <td>{secondary.speed}</td>
+              <td>{secondary.tb}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <div className="cga-telemetry-metrics">
-        <div><span>EVAL</span><strong>{metric.eval}</strong></div>
-        <div><span>DEPTH</span><strong>{metric.depth}</strong></div>
-        <div><span>NODES</span><strong>{metric.nodes}</strong></div>
-        <div><span>TIME</span><strong>{metric.time}</strong></div>
-        <div><span>SPEED</span><strong>{metric.speed}</strong></div>
-        <div><span>TB HITS</span><strong>{metric.tb}</strong></div>
-      </div>
-      {analysis ? (
-        <AnalysisCharts analysis={analysis} selectedMoveIndex={selectedMoveIndex} onSelectMove={onSelectMove} />
-      ) : valid.length >= 2 ? (
-        <div className="cga-live-eval-chart">
-          <div className="cga-live-eval-chart-heading">
-            <strong>LIVE POSITION EVALUATION</strong>
-            <span>White perspective · select a point to return to that position</span>
-          </div>
-          <svg viewBox="0 0 760 132" role="img" aria-label="Measured evaluation across played positions">
-            {[-bound, -bound / 2, 0, bound / 2, bound].map((tick, index) => (
-              <g key={index}>
-                <line x1="32" y1={yAt(tick)} x2="722" y2={yAt(tick)} className={tick === 0 ? 'cga-live-eval-zero' : 'cga-live-eval-grid'} />
-                <text x="25" y={yAt(tick) + 3} textAnchor="end">{formatEval(tick)}</text>
-              </g>
-            ))}
-            <polyline points={path} className="cga-live-eval-line" />
-            {valid.map((point) => (
+
+      <div className="cga-live-eval-chart cga-ccc-eval-chart" aria-label="Evaluation graph">
+        <div className="cga-live-eval-chart-heading">
+          <strong>EVAL GRAPH</strong>
+          <span>{analysis ? 'Full game review' : 'Live search'} · click a point to jump</span>
+        </div>
+        <svg viewBox={'0 0 ' + width + ' ' + height} role="img" aria-label="Centipawn evaluation over moves">
+          {[ -10, -5, 0, 5, 10 ].map((tick) => (
+            <g key={tick}>
+              <line className="cga-live-eval-grid" x1={padX} x2={width - padX} y1={toY(tick)} y2={toY(tick)} />
+              <text x={6} y={toY(tick) + 3}>{tick}</text>
+            </g>
+          ))}
+          <line className="cga-live-eval-zero" x1={padX} x2={width - padX} y1={toY(0)} y2={toY(0)} />
+          {path && <path className="cga-live-eval-line" d={path} />}
+          {chartPoints.map((point) => {
+            const active = analysis ? point.index === selectedMoveIndex : point.index === cursorIndex
+            return (
               <g
                 key={point.index}
-                role="button"
                 tabIndex={0}
-                aria-label={'Position ' + point.index + ', ' + formatEval(point.value)}
-                onClick={() => onSelectLivePosition(point.index)}
+                role="button"
+                aria-label={'Move ' + (point.index + 1) + ' ' + point.label + ', eval ' + point.score.toFixed(2)}
+                onClick={() => analysis ? onSelectMove(point.index) : onSelectLivePosition(point.index)}
                 onKeyDown={(event) => handlePointKey(event, point.index)}
               >
-                <circle cx={xAt(point.index)} cy={yAt(point.value)} r="4.5"
-                  className={point.index === cursorIndex ? 'cga-live-eval-point is-current' : 'cga-live-eval-point'} />
-                <title>{point.label} · {formatEval(point.value)}</title>
+                <circle className={'cga-live-eval-point' + (active ? ' is-current' : '')} cx={toX(point.index)} cy={toY(point.score)} r={active ? 4.5 : 3} />
               </g>
-            ))}
-            <text x="32" y="124">START</text>
-            <text x="722" y="124" textAnchor="end">CURRENT POSITION</text>
-          </svg>
-        </div>
-      ) : (
-        <div className="cga-chart-empty">
-          {liveMoveReviews.length === 0
-            ? 'The metrics above show the active search. Move-by-move graphs build as the local study progresses; completed imported games get the full telemetry charts.'
-            : 'Stockfish has not yet returned enough settled position scores to draw a reliable trend. Unmeasured positions are left blank.'}
-        </div>
-      )}
+            )
+          })}
+        </svg>
+      </div>
     </section>
   )
 }

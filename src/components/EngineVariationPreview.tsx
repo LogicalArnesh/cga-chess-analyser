@@ -116,7 +116,7 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
               aria-selected={selectedLine?.multipv === line.multipv}
               className={selectedLine?.multipv === line.multipv ? 'is-active' : ''}
               key={line.multipv}
-              onClick={() => { setSelectedMultipv(line.multipv); setSelectedPly(1) }}
+              onClick={() => { setSelectedMultipv(line.multipv); setSelectedPly(0) }}
             >
               Line {line.multipv}
             </button>
@@ -129,7 +129,12 @@ export function EngineVariationPreview({ fen, lines, orientation, theme, pieceSe
               <span>DEPTH {selectedLine.depth}</span>
             </div>
             <div className="cga-variation-moves" aria-label="Click a move to preview that position">
-              <div className="cga-variation-next-move">{ply === 0 && previewMoves[0] ? 'NEXT ENGINE MOVE · ' + previewMoves[0].label : activeMove ? 'PREVIEW AFTER · ' + activeMove.label : 'CURRENT GAME POSITION'}</div>
+              <div className="cga-variation-next-move">
+                {previewMoves[0]
+                  ? 'BEST MOVE → ' + previewMoves[0].label + ' · ' + previewMoves[0].uci.slice(0, 2) + ' → ' + previewMoves[0].uci.slice(2, 4)
+                  : 'WAITING FOR A LEGAL BEST MOVE'}
+              </div>
+              {activeMove && <div className="cga-variation-preview-after">PREVIEW AFTER · {activeMove.label}</div>}
               {previewMoves.map((move, index) => (
                 <button
                   type="button"

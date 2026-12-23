@@ -1324,3 +1324,372 @@ body { background: #061525; }
   color: #08263a;
   background: #82d4f2;
 }
+
+
+/* -------------------------------------------------------------------------
+   CGA Classic Analysis Room
+   Original CGA implementation with a familiar chess-analysis workspace:
+   a large board, compact move explorer, engine study, and full-width graphs.
+   No Chess.com logos, proprietary pieces, or copied source assets are used.
+   ------------------------------------------------------------------------- */
+:root {
+  color-scheme: dark;
+  --bg: #312e2b;
+  --surface: #262421;
+  --surface-raised: #3b3936;
+  --surface-hover: #4b4844;
+  --line: #514d48;
+  --line-soft: rgba(255,255,255,.09);
+  --fg: #f1efeb;
+  --muted: #b7b1a9;
+  --muted-2: #8e8982;
+  --primary: #9bc66b;
+  --primary-deep: #6e9947;
+  --primary-ink: #17200f;
+  --danger: #e36a62;
+  --warning: #d7a34e;
+  --shadow: 0 12px 34px rgba(0,0,0,.22);
+}
+
+html, body, #root { background: #312e2b; }
+body { color: var(--fg); }
+.cga-app-shell { background: #312e2b; }
+
+.cga-topbar {
+  min-height: 62px;
+  padding: 8px clamp(14px, 2vw, 30px);
+  gap: 22px;
+  background: #262421;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+  box-shadow: 0 2px 12px rgba(0,0,0,.18);
+  backdrop-filter: none;
+}
+.cga-brand { min-width: 205px; gap: 10px; }
+.cga-brand-mark {
+  width: 38px; height: 38px;
+  border: 0; border-radius: 8px;
+  color: #f5f5f2; background: #81b64c;
+  box-shadow: inset 0 -3px rgba(0,0,0,.12);
+}
+.cga-brand-title { color:#f5f5f2; font-size:14px; letter-spacing:.04em; }
+.cga-brand-title span { color:#a6ce76; font-size:10px; letter-spacing:.08em; }
+.cga-brand-subtitle { color:#a29d95; font-size:8px; letter-spacing:.13em; }
+.cga-main-nav { gap: 3px; }
+.cga-main-nav button {
+  min-height: 38px; padding: 0 12px;
+  border: 0; border-radius: 7px;
+  color:#c5c0b9; background:transparent;
+  font-size:11px; font-weight:750;
+}
+.cga-main-nav button:hover { color:#fff; background:#3a3733; }
+.cga-main-nav button.is-active {
+  color:#f3f7ec; background:#3d5030;
+  box-shadow: inset 0 -2px #9bc66b;
+}
+.cga-engine-status { color:#c6c1b9; font-size:8px; letter-spacing:.07em; }
+.cga-status-divider { color:#716b63; }
+.cga-status-muted { color:#99938b; }
+.cga-header-actions { gap:7px; }
+.cga-button {
+  min-height:36px; padding:0 12px;
+  border:1px solid #56514b; border-radius:7px;
+  color:#eeeae4; background:#3a3733;
+  font-size:10px; font-weight:750;
+}
+.cga-button:hover:not(:disabled) { color:#fff; border-color:#777168; background:#49453f; }
+.cga-button-primary {
+  color:#17200f; border-color:#81b64c;
+  background:#81b64c; box-shadow:none;
+}
+.cga-button-primary:hover:not(:disabled) {
+  color:#17200f; border-color:#9bcb6c; background:#9bcb6c;
+}
+.cga-button-quiet { border-color:transparent; background:transparent; }
+.cga-text-button { color:#a9d47b; }
+.cga-text-button:hover { color:#d4efb5; }
+
+.cga-workspace {
+  width:min(1920px,100%);
+  padding:14px clamp(10px,1.25vw,22px) 24px;
+  grid-template-columns:minmax(470px,1.22fr) minmax(190px,.48fr) minmax(370px,.92fr);
+  column-gap:13px; row-gap:10px;
+}
+.cga-panel {
+  padding:13px;
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:8px;
+  background:#262421;
+  box-shadow:0 4px 16px rgba(0,0,0,.12);
+}
+.cga-panel-heading {
+  color:#ded9d2; font-size:9px; letter-spacing:.095em;
+  margin-bottom:11px;
+}
+.cga-panel-kicker { color:#979087; }
+.cga-count {
+  border-radius:5px; color:#e2f1ce;
+  background:#415732;
+}
+.cga-field-label { color:#c7c1b8; }
+.cga-field {
+  min-height:37px; border:1px solid #514c45; border-radius:6px;
+  color:#f3f0eb; background:#37342f; font-size:11px;
+}
+.cga-field::placeholder { color:#918a81; }
+.cga-field:focus { border-color:#91bf5d; box-shadow:0 0 0 2px rgba(129,182,76,.15); }
+.cga-field option { background:#302d29; }
+
+.cga-board-heading h1 { color:#f3f0eb; font-size:20px; letter-spacing:-.025em; }
+.cga-eyebrow { color:#a9d47b; font-size:8px; letter-spacing:.13em; }
+.cga-icon-button {
+  width:35px; height:35px; border:1px solid #58534c;
+  border-radius:7px; color:#e3ded6; background:#3b3833;
+}
+.cga-icon-button:hover,.cga-icon-button.is-active {
+  border-color:#84b957; color:#d7efba; background:#435936;
+}
+.cga-best-move-ribbon:not(.is-live) {
+  min-height:38px !important; padding:7px 11px !important;
+  border:1px solid rgba(145,190,95,.35) !important;
+  border-radius:7px !important;
+  background:#3a4a2e !important;
+}
+.cga-best-move-ribbon:not(.is-live) > span {
+  color:#b9dc91; font-size:8px; letter-spacing:.07em;
+}
+.cga-best-move-ribbon:not(.is-live) > strong {
+  color:#f2f8e9 !important; font-size:13px !important;
+}
+.cga-best-move-ribbon:not(.is-live) > small { color:#c5d6b3; font-size:8px; }
+
+.cga-board-stage {
+  padding:10px;
+  border:0; border-radius:8px;
+  background:#262421;
+  box-shadow:0 8px 22px rgba(0,0,0,.2);
+}
+.cga-opponent-row,.cga-current-player-row { min-height:38px; }
+.cga-avatar { border-radius:6px; }
+.cga-avatar-dark { color:#eeeae3; border:1px solid #59554e; background:#47433d; }
+.cga-avatar-light { color:#25231f; border:1px solid #ddd8cf; background:#e6e0d6; }
+.cga-player-label strong { color:#f0ece6; font-size:10px; }
+.cga-player-label small { color:#989188; font-size:7px; letter-spacing:.09em; }
+.cga-stage-tag,.cga-turn-indicator {
+  border:1px solid #514d46; border-radius:5px;
+  color:#bdb6ad; background:#36332f;
+}
+.cga-turn-indicator { color:#c2e09c; border-color:#526a3d; background:#394b2e; }
+.cga-board-surface {
+  border:0; border-radius:2px;
+  box-shadow:0 12px 28px rgba(0,0,0,.32) !important;
+}
+.cga-evaluation-bar { border:0; border-radius:2px; background:#24221f; }
+.cga-evaluation-white { background:#eeeae1; }
+.cga-evaluation-label { color:#c6c0b8; }
+.cga-board-toolbar { margin:10px 0 8px; }
+.cga-board-toolbar .cga-button {
+  border-color:#4f4a43; color:#e1dcd4; background:#383530;
+}
+.cga-position-strip {
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:6px; background:#262421;
+}
+.cga-position-strip > span { color:#a49d94; }
+.cga-position-strip code { color:#c2bdb4; }
+.cga-position-strip button { color:#a8d577; }
+
+.cga-moves-panel {
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:8px; background:#262421;
+  box-shadow:0 8px 22px rgba(0,0,0,.15);
+}
+.cga-moves-panel .cga-panel-heading {
+  border-bottom:1px solid rgba(255,255,255,.08);
+  padding-bottom:10px;
+}
+.cga-move-list { scrollbar-color:#6b675f transparent; }
+.cga-move-row {
+  min-height:31px; border-radius:4px;
+  color:#e0dbd3; background:transparent;
+}
+.cga-move-row:hover { background:#393630; }
+.cga-move-row.is-selected {
+  border-color:rgba(129,182,76,.3);
+  color:#f5f5ef; background:#3e5230;
+}
+.cga-move-number { color:#aaa39a; }
+.cga-move-row strong { color:#eeeae3; }
+.cga-move-start { border-color:rgba(255,255,255,.1); background:#302d29; }
+.cga-move-start span { color:#d8d1c8; }
+.cga-move-start small { color:#999188; }
+
+.cga-sidebar-right { gap:10px; }
+.cga-game-search-panel,.cga-engine-panel,.cga-ai-panel,.cga-event-desk {
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:8px; background:#262421;
+}
+.cga-game-search-dropdown,.cga-engine-compare-details {
+  border-color:rgba(255,255,255,.12);
+  border-radius:6px; background:#302d29;
+}
+.cga-game-search-dropdown > summary,.cga-engine-compare-details > summary {
+  color:#e8e3dc; background:#302d29;
+}
+.cga-game-search-dropdown > summary strong,.cga-engine-compare-details > summary strong { color:#eeeae3; }
+.cga-game-search-dropdown > summary small,.cga-engine-compare-details > summary small { color:#a29b91; }
+.cga-engine-panel { background:#262421; }
+.cga-engine-panel .cga-engine-eval { color:#f3f0ea; }
+.cga-engine-panel .cga-engine-depth strong { color:#a9d47b; }
+.cga-engine-panel .cga-engine-line {
+  border-color:rgba(255,255,255,.1); background:#302d29;
+}
+.cga-engine-panel .cga-engine-line strong { color:#f0ece6; }
+.cga-engine-panel .cga-engine-line code { color:#c0b9af; }
+.cga-engine-pill.is-ready { color:#b7dc8c; border-color:rgba(145,190,95,.3); background:rgba(129,182,76,.12); }
+.cga-engine-bar { background:#d8d4ca; }
+.cga-engine-bar i { background:#81b64c; }
+.cga-engine-subline { color:#a9a197; }
+
+.cga-variation-preview {
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:7px; background:#302d29;
+}
+.cga-variation-heading strong { color:#e5dfd7; }
+.cga-variation-heading span { color:#a59d93; }
+.cga-variation-tabs button {
+  border-color:#504b44; color:#c5beb5; background:#3a3731;
+}
+.cga-variation-tabs button.is-active {
+  border-color:#7fae4c; color:#f1f6e9; background:#435a32;
+}
+.cga-variation-line-meta strong { color:#c4e39f; }
+.cga-variation-line-meta span { color:#a59e94; }
+.cga-variation-moves button {
+  border-color:rgba(255,255,255,.08); color:#e4ded6; background:#393630;
+}
+.cga-variation-moves button:hover { background:#46423b; }
+.cga-variation-moves button.is-active { border-color:#84b957; color:#f5f5f1; background:#435a32; }
+.cga-variation-note,.cga-variation-empty { color:#aaa297; }
+.cga-variation-next-move { color:#b9df91; }
+.cga-variation-next-move.is-alternative { color:#a9d9ef; }
+.cga-variation-preview-after { color:#aaa297; }
+
+.cga-telemetry-panel,.cga-chart-card,.cga-report-panel {
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:8px; background:#262421;
+}
+.cga-telemetry-metrics > div,.cga-chart-selected-metrics > div {
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:6px; background:#302d29;
+}
+.cga-telemetry-metrics span,.cga-chart-selected-metrics span { color:#a8a197; }
+.cga-telemetry-metrics strong,.cga-chart-selected-metrics strong { color:#f0ece6; }
+.cga-chart-card-heading h3,.cga-report-header h2 { color:#f1ede6; }
+.cga-chart-card-heading p,.cga-chart-unit { color:#aaa298; }
+.cga-chart-engine-tag { color:#badc93; border-color:rgba(145,190,95,.25); background:rgba(129,182,76,.1); }
+.cga-chart-tabs button {
+  border-color:#514c45; color:#c1bbb2; background:#37342f;
+}
+.cga-chart-tabs button.is-active { border-color:#80b44c; color:#f2f7ea; background:#435a32; }
+.cga-chart-tabs button:disabled { color:#777169; }
+.cga-chart-axis-label { fill:#a9a196; }
+.cga-chart-gridline { stroke:rgba(255,255,255,.1); }
+.cga-chart-zero { stroke:rgba(255,255,255,.32); }
+.cga-chart-axis { stroke:rgba(255,255,255,.2); }
+.cga-chart-line { stroke:#9bc66b; }
+.cga-chart-point { fill:#b3d98c; stroke:#262421; }
+.cga-chart-point.is-selected { fill:#f5f5ef; stroke:#81b64c; }
+.cga-chart-cursor { stroke:#c1db9f; }
+.cga-chart-empty,.cga-empty-state { color:#aaa297; }
+.cga-quality-side-head strong { color:#eee9e1; }
+.cga-quality-side-head span { color:#a69f95; }
+.cga-quality-stacked-bar { background:#3b3731; }
+.cga-chart-legend { color:#a9a197; }
+.cga-chart-legend strong { color:#e7e2da; }
+
+.cga-report-panel { margin-top:12px; padding:16px; }
+.cga-report-header h2 { color:#f2eee7; }
+.cga-report-meta { color:#aaa197; }
+.cga-accuracy-card,.cga-classification-chip {
+  border-color:rgba(255,255,255,.09); border-radius:6px; background:#302d29;
+}
+.cga-accuracy-card > span,.cga-accuracy-card > small { color:#aaa197; }
+.cga-accuracy-card > strong,.cga-classification-chip strong { color:#f0ece5; }
+.cga-mini-track { background:#4b4640; }
+.cga-mini-track i { background:#81b64c; }
+.cga-report-brief,.cga-key-moment,.cga-report-table-wrap,.cga-email-card {
+  border-color:rgba(255,255,255,.09); background:#302d29;
+}
+.cga-report-section-label { color:#acd47d; }
+.cga-report-panel p,.cga-report-panel small { color:#b8b1a8; }
+.cga-email-card { border-radius:7px; }
+.cga-event-tabs button { color:#aaa196; }
+.cga-event-tabs button.is-active { border-bottom-color:#92c75d; color:#f4f0e8; }
+.cga-event-content { color:#c0b9af; }
+.cga-event-versus { border-color:rgba(255,255,255,.1); background:#302d29; }
+.cga-event-versus strong,.cga-event-content strong { color:#f0ece5; }
+.cga-event-source-link,.cga-event-footer a { color:#b3da8a; }
+
+.cga-tools-drawer {
+  border:1px solid rgba(255,255,255,.1);
+  border-radius:7px; background:#262421;
+}
+.cga-tools-drawer > summary { min-height:39px; }
+.cga-tools-drawer > summary span { color:#e5dfd7; }
+.cga-tools-drawer > summary small { color:#a69e94; }
+.cga-tools-drawer > summary::after { color:#a9d47b; }
+.cga-tools-drawer[open] > .cga-sidebar-left { border-top-color:rgba(255,255,255,.08); }
+.cga-library-item { border-color:rgba(255,255,255,.08); }
+.cga-library-open strong { color:#eee9e2; }
+.cga-library-open small { color:#a9a196; }
+.cga-ai-intro,.cga-ai-disclaimer { color:#aaa197; }
+.cga-ai-output { border-color:rgba(145,190,95,.2); color:#e9e5de; background:rgba(129,182,76,.08); }
+.cga-ai-output strong { color:#b4db8c; }
+.cga-live-fairplay-note { color:#d9c8a5; }
+
+@media (min-width: 1101px) {
+  .cga-board-column { max-width:none; }
+}
+@media (max-width: 1100px) and (min-width: 901px) {
+  .cga-workspace {
+    grid-template-columns:minmax(0,1.15fr) minmax(330px,.92fr);
+    grid-template-areas:
+      "tools tools"
+      "board-head search"
+      "board-best search"
+      "board-stage moves"
+      "board-toolbar moves"
+      "board-position engine"
+      "telemetry telemetry"
+      "event event"
+      "coach coach"
+      "library library"
+      "report report"
+      "footer footer";
+  }
+  .cga-moves-panel { grid-row:auto; position:static; height:560px; max-height:560px; }
+}
+@media (max-width: 900px) {
+  .cga-topbar { background:#262421; }
+  .cga-workspace {
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:
+      "tools" "board-head" "board-best" "board-stage" "board-toolbar" "board-position"
+      "search" "moves" "engine" "telemetry" "event" "coach" "library" "report" "footer";
+  }
+  .cga-moves-panel { grid-row:auto; position:static; height:auto; max-height:none; }
+  .cga-tools-drawer[open] > .cga-sidebar-left { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .cga-topbar { padding:10px; }
+  .cga-brand { min-width:0; }
+  .cga-brand-subtitle { display:none; }
+  .cga-main-nav { width:100%; overflow-x:auto; }
+  .cga-main-nav button { flex:0 0 auto; }
+  .cga-header-actions { width:100%; margin-left:0; }
+  .cga-header-actions .cga-button { flex:1; }
+  .cga-workspace { padding:10px 8px 18px; }
+  .cga-board-stage { padding:7px; }
+  .cga-tools-drawer[open] > .cga-sidebar-left { grid-template-columns:minmax(0,1fr); }
+  .cga-report-panel { padding:10px; }
+}

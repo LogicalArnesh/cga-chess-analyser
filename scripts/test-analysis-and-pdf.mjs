@@ -136,7 +136,7 @@ assert.match(pdf, /POSITION EVALUATION/, 'The performance page must include an e
 assert.match(pdf, /ENGINE SEARCH TELEMETRY/, 'Engine search metrics should have a dedicated chart page')
 assert.match(pdf, /SEARCH DEPTH/, 'Search-depth telemetry graph must be included')
 assert.match(pdf, /NODES SEARCHED/, 'Nodes-searched telemetry graph must be included')
-assert.match(pdf, /SEARCH TIME \(MS\)/, 'Search-time telemetry graph must be included')
+assert.match(pdf, /SEARCH TIME \\\(MS\\\)/, 'Search-time telemetry graph must be included')
 assert.match(pdf, /NODES PER SECOND/, 'Engine-speed telemetry graph must be included')
 assert.match(pdf, /TABLEBASE HITS/, 'Tablebase-hit telemetry graph must be included')
 assert.match(pdf, /FAIR-PLAY CONTEXT/, 'Fair-play context and its caution must be included')

@@ -1,3 +1,2 @@
-@import './cga-styles-0.css';
-@import './cga-styles-1.css';
-@import './cga-styles-2.css';
+/* Full pre-CCC stylesheet restored from known-good commit */
+@import url('https://cdn.jsdelivr.net/gh/LogicalArnesh/cga-chess-analyser@846428dac4bda85b578b80542c30b040476accce/src/index.css');

@@ -90,6 +90,7 @@ for (let index = 0; index < 40; index++) {
     searchNodes: 12000 + index * 750,
     searchNps: 55000 + index * 950,
     searchTimeMs: 190 + index * 5,
+    searchTablebaseHits: index % 3 === 0 ? index % 4 : undefined,
     elapsedSeconds: index % 3 === 0 ? 2.4 : undefined,
     clockRemainingSeconds: index % 3 === 0 ? 58.1 : undefined,
     timestamp: index % 5 === 0 ? '2026-12-16T07:03:21Z' : undefined,
@@ -133,6 +134,12 @@ assert.match(pdf, /\?\!/, 'Inaccuracy mark must be included')
 assert.match(pdf, /\?\?/, 'Blunder mark must be included')
 assert.match(pdf, /POSITION EVALUATION/, 'The performance page must include an evaluation graph')
 assert.match(pdf, /ENGINE SEARCH TELEMETRY/, 'Engine search metrics should have a dedicated chart page')
+assert.match(pdf, /SEARCH DEPTH/, 'Search-depth telemetry graph must be included')
+assert.match(pdf, /NODES SEARCHED/, 'Nodes-searched telemetry graph must be included')
+assert.match(pdf, /SEARCH TIME \(MS\)/, 'Search-time telemetry graph must be included')
+assert.match(pdf, /NODES PER SECOND/, 'Engine-speed telemetry graph must be included')
+assert.match(pdf, /TABLEBASE HITS/, 'Tablebase-hit telemetry graph must be included')
+assert.match(pdf, /FAIR-PLAY CONTEXT/, 'Fair-play context and its caution must be included')
 assert.match(pdf, /ENGINE BUILD COMPARISON/, 'The saved Lite/Full comparison should be included in the PDF')
 assert.match(pdf, /STOCKFISH 19 FULL/, 'The comparison must clearly identify the Full Stockfish build')
 assert.match(pdf, /AI-GENERATED GAME COMMENTARY/, 'The AI review must have a dedicated report section')

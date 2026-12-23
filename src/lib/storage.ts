@@ -202,7 +202,7 @@ export const defaultSettings: AppSettings = {
   engineDepth: 14,
   multipv: 2,
   autoAnalyse: true,
-  boardTheme: 'blue',
+  boardTheme: 'green',
   pieceSet: 'classic',
   soundEnabled: false,
   whiteName: 'White',
@@ -214,9 +214,13 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(SETTINGS_KEY)
     const stored = raw ? JSON.parse(raw) as Partial<AppSettings> : {}
     const version = Number(localStorage.getItem(SETTINGS_VERSION_KEY) || '0')
-    const migrated = version < 2 && stored.engineBuild === 'lite' ? { ...stored, engineBuild: 'full' as const } : stored
+    const migrated = {
+      ...stored,
+      ...(version < 2 && stored.engineBuild === 'lite' ? { engineBuild: 'full' as const } : {}),
+      ...(version < 3 && stored.boardTheme === 'blue' ? { boardTheme: 'green' as const } : {}),
+    }
     const next = { ...defaultSettings, ...migrated }
-    localStorage.setItem(SETTINGS_VERSION_KEY, '2')
+    localStorage.setItem(SETTINGS_VERSION_KEY, '3')
     return next
   } catch {
     return defaultSettings
@@ -225,5 +229,5 @@ export function loadSettings(): AppSettings {
 
 export function saveSettings(settings: AppSettings) {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
-  localStorage.setItem(SETTINGS_VERSION_KEY, '2')
+  localStorage.setItem(SETTINGS_VERSION_KEY, '3')
 }

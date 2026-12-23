@@ -393,19 +393,17 @@ function engineTelemetryPage(analysis: GameAnalysis, page: number, total: number
   header(commands, 'ENGINE SEARCH TELEMETRY', page, total)
   text(commands, 'PER-POSITION STOCKFISH SEARCH METRICS', 42, 680, 8, 'F2', BLUE)
   text(commands, 'Each point is measured from the resulting position after the corresponding played move.', 42, 665, 7.1, 'F1', MUTED)
+  const tablebaseReported = analysis.moves.filter((move) => move.searchTablebaseHits !== undefined)
+  const tablebaseTotal = tablebaseReported.reduce((sum, move) => sum + (move.searchTablebaseHits || 0), 0)
   const cells = [
-    { x: 38, y: 408, title: 'Search depth', get: (move: GameAnalysis['moves'][number]) => move.searchDepth ?? move.depth, format: (value: number) => String(Math.round(value)) },
-    { x: 314, y: 408, title: 'Nodes searched', get: (move: GameAnalysis['moves'][number]) => move.searchNodes, format: (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + 'M' : value >= 1_000 ? (value / 1_000).toFixed(1) + 'k' : String(Math.round(value)) },
-    { x: 38, y: 144, title: 'Search time (ms)', get: (move: GameAnalysis['moves'][number]) => move.searchTimeMs, format: (value: number) => value >= 1000 ? (value / 1000).toFixed(1) + 's' : Math.round(value) + 'ms' },
-    { x: 314, y: 144, title: 'Nodes per second', get: (move: GameAnalysis['moves'][number]) => move.searchNps, format: (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + 'M' : value >= 1_000 ? (value / 1_000).toFixed(1) + 'k' : String(Math.round(value)) },
+    { x: 38, y: 470, w: 260, h: 165, title: 'Search depth', get: (move: GameAnalysis['moves'][number]) => move.searchDepth ?? move.depth, format: (value: number) => String(Math.round(value)) },
+    { x: 314, y: 470, w: 260, h: 165, title: 'Nodes searched', get: (move: GameAnalysis['moves'][number]) => move.searchNodes, format: (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + 'M' : value >= 1_000 ? (value / 1_000).toFixed(1) + 'k' : String(Math.round(value)) },
+    { x: 38, y: 275, w: 260, h: 165, title: 'Search time (ms)', get: (move: GameAnalysis['moves'][number]) => move.searchTimeMs, format: (value: number) => value >= 1000 ? (value / 1000).toFixed(1) + 's' : Math.round(value) + 'ms' },
+    { x: 314, y: 275, w: 260, h: 165, title: 'Nodes per second', get: (move: GameAnalysis['moves'][number]) => move.searchNps, format: (value: number) => value >= 1_000_000 ? (value / 1_000_000).toFixed(1) + 'M' : value >= 1_000 ? (value / 1_000).toFixed(1) + 'k' : String(Math.round(value)) },
+    { x: 38, y: 75, w: 536, h: 165, title: 'Tablebase hits · ' + (tablebaseReported.length ? tablebaseTotal + ' total across ' + tablebaseReported.length + ' measured positions' : 'not reported'), get: (move: GameAnalysis['moves'][number]) => move.searchTablebaseHits, format: (value: number) => Math.round(value).toString() },
   ]
-  for (const cell of cells) telemetryChart(commands, cell.x, cell.y, 260, 236, cell.title, analysis.moves, cell.get, cell.format)
-  const tablebase = analysis.moves.filter((move) => move.searchTablebaseHits !== undefined)
-  text(commands, 'TABLEBASE HITS', 42, 119, 7, 'F2', BLUE)
-  text(commands, tablebase.length
-    ? tablebase.reduce((sum, move) => sum + (move.searchTablebaseHits || 0), 0) + ' hits recorded across ' + tablebase.length + ' positions.'
-    : 'No tablebase-hit data was reported. It is not inferred or replaced with zero.', 42, 104, 7, 'F1', MUTED)
-  text(commands, 'Engine measurements can vary with search depth, hardware, browser resources and engine build.', 42, 83, 6.5, 'F1', MUTED)
+  for (const cell of cells) telemetryChart(commands, cell.x, cell.y, cell.w, cell.h, cell.title, analysis.moves, cell.get, cell.format)
+  text(commands, 'Only UCI-reported measurements are plotted; unavailable telemetry is never guessed or filled with zero.', 42, 57, 6.3, 'F1', MUTED)
   return commands.join('\n')
 }
 

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
-import { AnalysisCharts } from './components/AnalysisCharts'
+import { EngineVariationPreview } from './components/EngineVariationPreview'
+import { ArenaTelemetryPanel } from './components/ArenaTelemetryPanel'
+import { EventDeskPanel, type EventDeskMatch } from './components/EventDeskPanel'
 import { PublicPages, type SitePage } from './components/PublicPages'
 import { useEngine } from './hooks/useEngine'
 import { StockfishEngine } from './lib/engine'
@@ -41,6 +43,7 @@ type LiveMoveReview = {
   id: string; fenBefore: string; fenAfter: string; san: string; uci: string; color: 'w' | 'b'
   moveNumber: number; playedAt: number; evalBeforeWhite: number | null; bestMove: string
   evalAfterWhite?: number; lossCp?: number; classification?: MoveClassification; depth?: number
+  nodes?: number; nps?: number; timeMs?: number; tbhits?: number
 }
 
 type AiProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
@@ -157,7 +160,7 @@ function buildPgn(sans: string[], white: string, black: string, result: string, 
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<SitePage>('home')
+  const [activePage, setActivePage] = useState<SitePage>('studio')
   const [lichessLiveGame, setLichessLiveGame] = useState<LichessImportedGame | null>(null)
   const [settings, setSettings] = useState<AppSettings>(() => {
     try { return loadSettings() } catch { return defaultSettings }
@@ -249,6 +252,27 @@ export default function App() {
   const chessComSelectedGame = chessComGames.find((game) => game.id === chessComSelectedGameId) || null
   const lichessSelectedGame = lichessGames.find((game) => game.id === lichessSelectedGameId) || null
   const isLichessLive = Boolean(lichessLiveGame?.ongoing)
+
+  const eventDeskMatch: EventDeskMatch = useMemo(() => {
+    const live = lichessLiveGame || lichessSelectedGame
+    if (live) return {
+      provider: 'Lichess public feed', gameId: live.id, white: live.white.username, black: live.black.username,
+      status: live.ongoing ? 'Live · delayed spectator feed' : 'Finished game',
+      details: [live.speed, live.opening, live.clock ? (live.clock.initial / 60) + '+' + live.clock.increment : ''].filter(Boolean).join(' · '),
+      url: live.url,
+    }
+    if (chessComSelectedGame) return {
+      provider: 'Chess.com public archive', gameId: chessComSelectedGame.id,
+      white: chessComSelectedGame.white.username, black: chessComSelectedGame.black.username,
+      status: 'Completed archive game',
+      details: [chessComSelectedGame.timeControl, chessComSelectedGame.timeClass, chessComSelectedGame.rated ? 'Rated' : 'Unrated'].filter(Boolean).join(' · '),
+      url: chessComSelectedGame.url,
+    }
+    return {
+      provider: 'CGA local board', gameId, white: whiteName, black: blackName, status: 'Local study session',
+      details: moveSans.length + ' plies loaded', url: '',
+    }
+  }, [lichessLiveGame, lichessSelectedGame, chessComSelectedGame, gameId, whiteName, blackName, moveSans.length])
   const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
   const archiveImport = useMemo(() => parseChessComArchiveUrl(pgnText), [pgnText])
   const pgnGames = useMemo(
@@ -420,6 +444,36 @@ export default function App() {
     if (analysis || !liveMove || liveMove.fenAfter !== fen || !liveMove.classification) return null
     return { ...liveMove, bestSan: liveMove.bestMove ? uciToSan(liveMove.fenBefore, liveMove.bestMove) : '' }
   }, [analysis, liveMove, fen])
+
+  // Resolve Stockfish's top move against the exact FEN shown on the main board.
+  // During a completed-game review, use the next position's stored best move;
+  // otherwise use the live engine line only when it belongs to this exact FEN.
+  // Never expose engine recommendations while viewing an ongoing competitive game.
+  const engineBestMove = useMemo(() => {
+    if (isLichessLive) return null
+    const nextReviewedMove = analysis?.moves[reviewIdx + 1]
+    const archivedBest = nextReviewedMove?.fenBefore === fen ? nextReviewedMove.bestMove || '' : ''
+    const liveBest = linesFen === fen
+      ? (lines.find((line) => line.multipv === 1) || lines[0])?.pv?.[0] || ''
+      : ''
+    const candidate = archivedBest || liveBest
+    const match = candidate.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+    if (!match) return null
+    try {
+      const position = new Chess(fen)
+      const move = position.move({
+        from: match[1].toLowerCase() as Square,
+        to: match[2].toLowerCase() as Square,
+        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+      })
+      return move ? { from: move.from, to: move.to, san: move.san, uci: candidate } : null
+    } catch {
+      return null
+    }
+  }, [analysis, reviewIdx, fen, linesFen, lines, isLichessLive])
+  const bestMoveArrows = showArrows && engineBestMove
+    ? [{ from: engineBestMove.from, to: engineBestMove.to, color: '#a9e56f' }]
+    : []
   const boardMarker = useMemo(() => {
     if (currentMove) {
       const tone = currentMove.classification === 'blunder' || currentMove.classification === 'missed' ? 'danger' as const
@@ -469,41 +523,6 @@ export default function App() {
       .sort((a, b) => Math.abs(b.move.evalChange) - Math.abs(a.move.evalChange))
       .slice(0, 8)
   }, [analysis])
-
-  const bestUci = analysis && reviewIdx >= 0
-    ? analysis.moves[reviewIdx + 1]?.bestMove || lines[0]?.pv?.[0] || ''
-    : lines[0]?.pv?.[0] || ''
-
-  // Convert and validate the engine's top UCI move against the exact board position.
-  // This also prevents a stale MultiPV line from drawing an illegal arrow after navigation.
-  const bestMoveSan = useMemo(() => {
-    if (lichessLiveGame?.ongoing) return ''
-    if (!bestUci || bestUci.length < 4) return ''
-    const match = bestUci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
-    if (!match) return ''
-    try {
-      const position = new Chess(fen)
-      const move = position.move({
-        from: match[1].toLowerCase() as Square,
-        to: match[2].toLowerCase() as Square,
-        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
-      })
-      return move?.san || ''
-    } catch {
-      return ''
-    }
-  }, [fen, bestUci, lichessLiveGame?.ongoing])
-
-  // Only the top-ranked engine line is the recommended move.
-  // MultiPV alternatives stay in analysis data, but are not drawn as competing arrows.
-  const arrows = useMemo(() => {
-    if (!showArrows || !bestMoveSan) return []
-    return [{
-      from: bestUci.slice(0, 2),
-      to: bestUci.slice(2, 4),
-      color: '#a8e36b',
-    }]
-  }, [bestUci, bestMoveSan, showArrows])
 
   const lastMove = useMemo(() => {
     if (currentMove?.uci && currentMove.uci.length >= 4) {
@@ -609,6 +628,7 @@ export default function App() {
       moveNumber: Number(beforeFen.split(' ')[5] || '1'), playedAt: Date.now(),
       evalBeforeWhite: reliable ? engineScoreForWhite(reliable.score,before.turn()) : null,
       bestMove: reliable?.pv?.[0] || '', depth: reliable?.depth,
+      nodes: reliable?.nodes, nps: reliable?.nps, timeMs: reliable?.time, tbhits: reliable?.tbhits,
     }
   }
 
@@ -1764,12 +1784,12 @@ export default function App() {
         <section className="cga-board-column">
           <div className="cga-board-heading">
             <div>
-              <div className="cga-eyebrow">ANALYSIS BOARD</div>
+              <div className="cga-eyebrow">MATCH BOARD · ACTUAL PLAYED POSITION</div>
               <h1>{isLichessLive ? 'Live match viewer' : analysis ? 'Game review' : 'Study position'}</h1>
             </div>
             <div className="cga-board-heading-actions">
               <button className="cga-icon-button" type="button" onClick={() => setOrientation((value) => value === 'white' ? 'black' : 'white')} title="Flip board" aria-label="Flip board">⇅</button>
-              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle engine arrows" aria-label="Toggle engine arrows">↗</button>
+              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle the Stockfish best-move arrow on both boards" aria-label="Toggle best-move arrows">↗</button>
             </div>
           </div>
 
@@ -1797,9 +1817,9 @@ export default function App() {
               </>
             ) : (
               <>
-                <span>ENGINE BEST</span>
-                <strong>{bestMoveSan || (analysing ? 'Calculating…' : ready ? '—' : 'Starting…')}</strong>
-                <small>Top local Stockfish line</small>
+                <span>{engineBestMove ? 'STOCKFISH BEST MOVE' : 'ENGINE RECOMMENDATION'}</span>
+                <strong>{engineBestMove ? engineBestMove.san + ' · ' + engineBestMove.from + ' → ' + engineBestMove.to : analysing ? 'Calculating…' : ready ? 'No legal top move reported' : 'Starting Stockfish…'}</strong>
+                <small>{engineBestMove ? 'Green arrow shows the best legal move from this exact position · it is a suggestion, not a played move' : 'Only actual played moves change the game board; the engine variation remains separate'}</small>
               </>
             )}
           </div>
@@ -1825,7 +1845,7 @@ export default function App() {
                 squareMarkers={boardMarker}
                 size={boardSize}
                 orientation={orientation}
-                arrows={isLichessLive ? [] : arrows}
+                arrows={bestMoveArrows}
                 lastMove={lastMove}
                 onMove={onPieceMove}
                 interactive={!busy && !lichessLiveGame?.ongoing}
@@ -1872,6 +1892,17 @@ export default function App() {
             <button type="button" onClick={downloadPositionJson}>Export JSON</button>
           </div>
 
+          <ArenaTelemetryPanel
+            analysis={analysis}
+            selectedMoveIndex={reviewIdx}
+            liveMoveReviews={liveMoveReviews}
+            currentEval={!analysis && linesFen === fen ? liveWhiteEval : null}
+            currentLine={!analysis && linesFen === fen ? (lines.find((line) => line.multipv === 1) || lines[0]) : undefined}
+            cursorIndex={cursor}
+            onSelectMove={goToMove}
+            onSelectLivePosition={setCursor}
+          />
+
           {analysis && (
             <section className="cga-report-panel">
               <div className="cga-report-header">
@@ -1915,12 +1946,6 @@ export default function App() {
                   <small>Average CPL: {analysis.averageCentipawnLoss.black}</small>
                 </div>
               </div>
-
-              <AnalysisCharts
-                analysis={analysis}
-                selectedMoveIndex={reviewIdx}
-                onSelectMove={goToMove}
-              />
 
               <div className="cga-report-section-label">MOVE QUALITY BREAKDOWN</div>
               <div className="cga-classification-summary">
@@ -2015,7 +2040,7 @@ export default function App() {
               <span>GAME SEARCH</span>
               <span className="cga-panel-kicker">PUBLIC GAMES</span>
             </div>
-            <details className="cga-game-search-dropdown">
+            <details open className="cga-game-search-dropdown">
               <summary>
                 <strong>Search player / game ID</strong>
                 <small>{gameProvider === 'chesscom' ? 'Chess.com username' : 'Lichess username or 8-character ID'}</small>
@@ -2257,16 +2282,14 @@ export default function App() {
               <span><i className="cga-live-dot" /> Stockfish 19 {settings.engineBuild === 'full' ? 'Full · single-thread' : 'Lite · single-thread'}</span>
               <span>{analysing ? 'Thinking…' : ready ? 'Ready' : settings.engineBuild === 'full' ? 'Loading ~94 MB…' : 'Starting'}</span>
             </div>
-            <div className="cga-engine-lines">
-              {lines.slice(0, settings.multipv).map((line) => (
-                <div className="cga-engine-line" key={line.multipv}>
-                  <span className="cga-line-number">LINE {line.multipv}</span>
-                  <strong>{formatEval(engineScoreForWhite(line.score, chess.turn()))}</strong>
-                  <code>{line.pv.slice(0, 7).join(' ')}</code>
-                </div>
-              ))}
-              {!lines.length && <div className="cga-empty-state">{ready ? 'Waiting for an evaluation…' : settings.engineBuild === 'full' ? 'Loading the Full neural network. First load can take longer…' : 'Engine initialising…'}</div>}
-            </div>
+            <EngineVariationPreview
+              fen={fen}
+              lines={linesFen === fen ? lines.slice(0, settings.multipv) : []}
+              orientation={orientation}
+              theme={settings.boardTheme}
+              pieceSet={settings.pieceSet}
+              showArrow={showArrows}
+            />
             <details className="cga-engine-compare-details">
               <summary><strong>ENGINE BUILD COMPARISON</strong><small>Stockfish 19 Lite vs Full · same position</small></summary>
               <div className="cga-engine-compare-card">
@@ -2300,6 +2323,8 @@ export default function App() {
             )}
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>
+
+          <EventDeskPanel match={eventDeskMatch} />
 
           <section className="cga-panel cga-ai-panel">
             <div className="cga-panel-heading">

@@ -36,85 +36,61 @@ type Props = {
 function PieceArtwork({ piece, pieceSet = 'classic' }: { piece: string; pieceSet?: PieceSet }) {
   const white = piece === piece.toUpperCase()
   const type = piece.toLowerCase()
-  const fill = white ? '#f7fbff' : '#17344b'
-  const stroke = white ? '#274b66' : '#c1dce9'
-  const strokeWidth = pieceSet === 'bold' ? 3.2 : pieceSet === 'minimal' ? 1.9 : 2.45
-  const shadow = white ? 'drop-shadow(0 2px 2px rgba(0,13,26,.62))' : 'drop-shadow(0 2px 2px rgba(0,8,19,.72))'
-
+  const id = useId().replace(/:/g, '')
+  const strokeWidth = pieceSet === 'bold' ? 2.8 : pieceSet === 'minimal' ? 1.7 : 2.15
+  const outline = white ? '#4b5964' : '#141c24'
+  const highlight = white ? '#ffffff' : '#c8d1d6'
+  const shade = white ? '#c6cdd2' : '#3b4650'
+  const bodyFill = 'url(#' + id + '-body)'
+  const baseFill = 'url(#' + id + '-base)'
   return (
-    <svg
-      viewBox="0 0 64 64"
-      width="94%"
-      height="94%"
-      aria-hidden="true"
-      focusable="false"
-      style={{ overflow: 'visible', pointerEvents: 'none', filter: shadow }}
-    >
-      <g
-        fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        style={{ paintOrder: 'stroke fill' }}
-      >
-        {type === 'k' && (
-          <>
-            <path d="M29 3h6v8h8v6h-8v7h-6v-7h-8v-6h8z" />
-            <path d="M24 25c1-3 4-5 8-5s7 2 8 5l3 7H21z" />
-            <path d="M23 32h18l5 18H18z" />
-            <path d="M14 51h36v6H14z" />
-            <path d="M23 30h18M21 46h22" fill="none" opacity=".6" />
-          </>
-        )}
-        {type === 'q' && (
-          <>
-            <circle cx="13" cy="13" r="3.3" />
-            <circle cx="24" cy="8" r="3.3" />
-            <circle cx="40" cy="8" r="3.3" />
-            <circle cx="51" cy="13" r="3.3" />
-            <path d="M12 17l8 10 12-15 12 15 8-10-4 20H16z" />
-            <path d="M18 38h28l4 11H14z" />
-            <path d="M12 51h40v6H12z" />
-            <path d="M19 34h26" fill="none" opacity=".58" />
-          </>
-        )}
-        {type === 'r' && (
-          <>
-            <path d="M13 9h8v8h6V9h8v8h6V9h8v20H13z" />
-            <path d="M19 29h26l4 21H15z" />
-            <path d="M11 51h42v6H11z" />
-            <path d="M20 34h24M18 46h28" fill="none" opacity=".58" />
-          </>
-        )}
-        {type === 'b' && (
-          <>
-            <circle cx="32" cy="11" r="5.5" />
-            <path d="M28 16c-1 5-5 8-9 14l-4 13h34l-4-13c-4-6-8-9-9-14z" />
-            <path d="M25 18l14 18" fill="none" strokeWidth={pieceSet === 'minimal' ? 1.5 : 2.2} />
-            <path d="M18 44h28l4 6H14z" />
-            <path d="M11 51h42v6H11z" />
-          </>
-        )}
-        {type === 'n' && (
-          <>
-            <path d="M15 51c2-7 2-13 3-19l-4-10 7-2 4-10 9 5 8-1 8 9-3 7 5 8-2 13z" />
-            <path d="M24 16l8 4 8-1 5 6-7 3-10-3" fill="none" />
-            <path d="M22 13l6-7 9 5" fill="none" />
-            <path d="M43 24l-4 4" fill="none" />
-            <circle cx="39" cy="20" r="1.55" fill={stroke} stroke="none" />
-            <path d="M19 43h27M14 51h38v6H12z" />
-          </>
-        )}
-        {type === 'p' && (
-          <>
-            <circle cx="32" cy="16" r="8" />
-            <path d="M27 24c0 7-6 12-9 21h28c-3-9-9-14-9-21z" />
-            <path d="M18 45h28l4 5H14z" />
-            <path d="M11 51h42v6H11z" />
-          </>
-        )}
+    <svg viewBox="0 0 64 64" width="96%" height="96%" aria-hidden="true" focusable="false"
+      style={{ overflow:'visible',pointerEvents:'none',filter:'drop-shadow(0 2px 2px rgba(0,9,18,.58))',shapeRendering:'geometricPrecision' }}>
+      <defs>
+        <linearGradient id={id+'-body'} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={highlight}/><stop offset="42%" stopColor={white?'#e8ecef':'#828d96'}/><stop offset="100%" stopColor={shade}/>
+        </linearGradient>
+        <linearGradient id={id+'-base'} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={highlight}/><stop offset="48%" stopColor={white?'#d9dfe3':'#6c7882'}/><stop offset="100%" stopColor={white?'#9da8b0':'#222c35'}/>
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="59" rx="20" ry="2.7" fill="#06101a" opacity=".42"/>
+      <g fill={bodyFill} stroke={outline} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round" paintOrder="stroke fill">
+        {type==='k'&&<>
+          <path d="M29 3h6v8h8v5h-8v7h-6v-7h-8v-5h8z"/>
+          <path d="M24 24c1.2-3.6 4.1-5.8 8-5.8s6.8 2.2 8 5.8l3.5 8H20.5z"/>
+          <path d="M23 31h18l5 18H18z"/><path d="M14 50h36v6H14z" fill={baseFill}/>
+          <path d="M21 46h22M20 54h24M25 28h14" fill="none" stroke={highlight} opacity=".62"/>
+        </>}
+        {type==='q'&&<>
+          <path d="M12 15l7 10 5-15 8 11 8-11 5 15 7-10-4 24H16z"/>
+          {[12,24,32,40,52].map((x,i)=><circle key={i} cx={x} cy={i===1||i===3?8:13} r="3.2" fill={baseFill}/>)}
+          <path d="M17 38h30l4 11H13z"/><path d="M11 50h42v6H11z" fill={baseFill}/>
+          <path d="M18 35h28M20 45h24" fill="none" stroke={highlight} opacity=".58"/>
+        </>}
+        {type==='r'&&<>
+          <path d="M13 8h8v8h7V8h8v8h7V8h8v21H13z"/><path d="M18 29h28l4 20H14z"/>
+          <path d="M11 50h42v6H11z" fill={baseFill}/><path d="M18 34h28M17 45h30M18 23h28" fill="none" stroke={highlight} opacity=".58"/>
+        </>}
+        {type==='b'&&<>
+          <circle cx="32" cy="10" r="5.2" fill={baseFill}/>
+          <path d="M28 16c-1.2 5.4-5.6 9.5-9.5 15.5L14 43h36l-4.5-11.5C41.6 25.5 37.2 21.4 36 16z"/>
+          <path d="M31 19l-7 14 11 8" fill="none" stroke={highlight} strokeWidth={strokeWidth+.3} opacity=".78"/>
+          <path d="M18 44h28l4 5H14z"/><path d="M11 50h42v6H11z" fill={baseFill}/>
+        </>}
+        {type==='n'&&<>
+          <path d="M15 51c2-7 2-13 3-19l-4-10 7-2 4-10 8 5 8-1 8 9-3 7 5 8-2 13z"/>
+          <path d="M21 20l5-10 7 5 8-1 7 8-5 5-8-2-7 5-10-3"/>
+          <path d="M23 17l8 4 8-1 5 5-7 3-10-3M22 13l5-7 9 5M18 41h28M20 46h26" fill="none" stroke={highlight} opacity=".7"/>
+          <circle cx="40" cy="20" r="1.65" fill={outline} stroke="none"/><path d="M12 50h40v6H12z" fill={baseFill}/>
+        </>}
+        {type==='p'&&<>
+          <circle cx="32" cy="15" r="8.2"/><path d="M27 23c-.5 7-6.2 12.1-9.5 21h29c-3.3-8.9-9-14-9.5-21z"/>
+          <path d="M18 45h28l4 5H14z"/><path d="M11 50h42v6H11z" fill={baseFill}/>
+          <path d="M27 28c2 2 8 2 10 0" fill="none" stroke={highlight} opacity=".62"/>
+        </>}
       </g>
+      <path d={type==='n'?"M20 17l7-9 8 4":"M18 52h28"} fill="none" stroke={highlight} strokeWidth="1.2" opacity=".45"/>
     </svg>
   )
 }
@@ -307,12 +283,12 @@ export const BoardWithArrows = memo(function BoardWithArrows({
 
       <svg className="cga-arrow-layer" width={size} height={size} viewBox={'0 0 ' + size + ' ' + size} aria-hidden="true">
         <defs>
-          <marker id={markerId + '-primary'} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
-            <path d="M0,0 L7,3.5 L0,7 Z" fill="#a8e36b" />
-          </marker>
-          <marker id={markerId + '-secondary'} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
-            <path d="M0,0 L7,3.5 L0,7 Z" fill="#67c7e8" />
-          </marker>
+          {arrows.map((arrow, index) => (
+            <marker key={arrow.from + arrow.to + index} id={markerId + '-arrow-' + index}
+              markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
+              <path d="M0,0 L7,3.5 L0,7 Z" fill={arrow.color || (index === 0 ? '#a8e36b' : '#67c7e8')} />
+            </marker>
+          ))}
         </defs>
         {arrows.map((arrow, index) => {
           if (!arrow.from || !arrow.to || arrow.from.length < 2 || arrow.to.length < 2) return null
@@ -332,7 +308,7 @@ export const BoardWithArrows = memo(function BoardWithArrows({
               stroke={arrow.color || (index === 0 ? '#a8e36b' : '#67c7e8')}
               strokeWidth={Math.max(4, from.cell * 0.105)}
               strokeLinecap="round"
-              markerEnd={'url(#' + markerId + (index === 0 ? '-primary)' : '-secondary)')}
+              markerEnd={'url(#' + markerId + '-arrow-' + index + ')'}
               opacity="0.9"
             />
           )

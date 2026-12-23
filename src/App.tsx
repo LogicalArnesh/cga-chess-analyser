@@ -494,30 +494,6 @@ export default function App() {
       .slice(0, 8)
   }, [analysis])
 
-  const bestUci = analysis && reviewIdx >= 0
-    ? analysis.moves[reviewIdx + 1]?.bestMove || lines[0]?.pv?.[0] || ''
-    : lines[0]?.pv?.[0] || ''
-
-  // Convert and validate the engine's top UCI move against the exact board position.
-  // This also prevents a stale MultiPV line from drawing an illegal arrow after navigation.
-  const bestMoveSan = useMemo(() => {
-    if (lichessLiveGame?.ongoing) return ''
-    if (!bestUci || bestUci.length < 4) return ''
-    const match = bestUci.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
-    if (!match) return ''
-    try {
-      const position = new Chess(fen)
-      const move = position.move({
-        from: match[1].toLowerCase() as Square,
-        to: match[2].toLowerCase() as Square,
-        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
-      })
-      return move?.san || ''
-    } catch {
-      return ''
-    }
-  }, [fen, bestUci, lichessLiveGame?.ongoing])
-
   const lastMove = useMemo(() => {
     if (currentMove?.uci && currentMove.uci.length >= 4) {
       return { from: currentMove.uci.slice(0, 2), to: currentMove.uci.slice(2, 4) }
@@ -1811,9 +1787,9 @@ export default function App() {
               </>
             ) : (
               <>
-                <span>ENGINE BEST</span>
-                <strong>{bestMoveSan || (analysing ? 'Calculating…' : ready ? '—' : 'Starting…')}</strong>
-                <small>Engine suggestion · preview on the right; not a played move</small>
+                <span>ACTUAL GAME POSITION</span>
+                <strong>{chess.turn() === 'w' ? 'White to move' : 'Black to move'}</strong>
+                <small>Only played moves appear on this board · engine line is separate on the right</small>
               </>
             )}
           </div>

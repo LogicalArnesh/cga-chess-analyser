@@ -6,8 +6,8 @@
   "description": "CGA Chess Studio — professional chess analysis and game archive",
   "license": "MIT",
   "scripts": {
-    "dev": "node src/rebuild-app.mjs && vite",
-    "build": "node src/rebuild-app.mjs && vite build",
+    "dev": "node src/restore-and-patch-app.mjs && vite",
+    "build": "node src/restore-and-patch-app.mjs && vite build",
     "preview": "vite preview",
     "postinstall": "node scripts/copy-stockfish.mjs",
     "test:import": "node scripts/test-chess-import.mjs && node scripts/test-chesscom-pagination.mjs",

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { BoardWithArrows } from './components/BoardWithArrows'
 import { EngineVariationPreview } from './components/EngineVariationPreview'
-import { AnalysisCharts } from './components/AnalysisCharts'
+import { ArenaTelemetryPanel } from './components/ArenaTelemetryPanel'
+import { EventDeskPanel, type EventDeskMatch } from './components/EventDeskPanel'
 import { PublicPages, type SitePage } from './components/PublicPages'
 import { useEngine } from './hooks/useEngine'
 import { StockfishEngine } from './lib/engine'
@@ -42,6 +43,7 @@ type LiveMoveReview = {
   id: string; fenBefore: string; fenAfter: string; san: string; uci: string; color: 'w' | 'b'
   moveNumber: number; playedAt: number; evalBeforeWhite: number | null; bestMove: string
   evalAfterWhite?: number; lossCp?: number; classification?: MoveClassification; depth?: number
+  nodes?: number; nps?: number; timeMs?: number; tbhits?: number
 }
 
 type AiProviderId = 'gemini' | 'openai' | 'orcarouter' | 'openrouter' | 'groq'
@@ -158,7 +160,7 @@ function buildPgn(sans: string[], white: string, black: string, result: string, 
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<SitePage>('home')
+  const [activePage, setActivePage] = useState<SitePage>('studio')
   const [lichessLiveGame, setLichessLiveGame] = useState<LichessImportedGame | null>(null)
   const [settings, setSettings] = useState<AppSettings>(() => {
     try { return loadSettings() } catch { return defaultSettings }
@@ -250,6 +252,27 @@ export default function App() {
   const chessComSelectedGame = chessComGames.find((game) => game.id === chessComSelectedGameId) || null
   const lichessSelectedGame = lichessGames.find((game) => game.id === lichessSelectedGameId) || null
   const isLichessLive = Boolean(lichessLiveGame?.ongoing)
+
+  const eventDeskMatch: EventDeskMatch = useMemo(() => {
+    const live = lichessLiveGame || lichessSelectedGame
+    if (live) return {
+      provider: 'Lichess public feed', gameId: live.id, white: live.white.username, black: live.black.username,
+      status: live.ongoing ? 'Live · delayed spectator feed' : 'Finished game',
+      details: [live.speed, live.opening, live.clock ? (live.clock.initial / 60) + '+' + live.clock.increment : ''].filter(Boolean).join(' · '),
+      url: live.url,
+    }
+    if (chessComSelectedGame) return {
+      provider: 'Chess.com public archive', gameId: chessComSelectedGame.id,
+      white: chessComSelectedGame.white.username, black: chessComSelectedGame.black.username,
+      status: 'Completed archive game',
+      details: [chessComSelectedGame.timeControl, chessComSelectedGame.timeClass, chessComSelectedGame.rated ? 'Rated' : 'Unrated'].filter(Boolean).join(' · '),
+      url: chessComSelectedGame.url,
+    }
+    return {
+      provider: 'CGA local board', gameId, white: whiteName, black: blackName, status: 'Local study session',
+      details: moveSans.length + ' plies loaded', url: '',
+    }
+  }, [lichessLiveGame, lichessSelectedGame, chessComSelectedGame, gameId, whiteName, blackName, moveSans.length])
   const fenImport = useMemo(() => detectFenInput(pgnText), [pgnText])
   const archiveImport = useMemo(() => parseChessComArchiveUrl(pgnText), [pgnText])
   const pgnGames = useMemo(
@@ -495,17 +518,6 @@ export default function App() {
     }
   }, [fen, bestUci, lichessLiveGame?.ongoing])
 
-  // Only the top-ranked engine line is the recommended move.
-  // MultiPV alternatives stay in analysis data, but are not drawn as competing arrows.
-  const arrows = useMemo(() => {
-    if (!showArrows || !bestMoveSan) return []
-    return [{
-      from: bestUci.slice(0, 2),
-      to: bestUci.slice(2, 4),
-      color: '#a8e36b',
-    }]
-  }, [bestUci, bestMoveSan, showArrows])
-
   const lastMove = useMemo(() => {
     if (currentMove?.uci && currentMove.uci.length >= 4) {
       return { from: currentMove.uci.slice(0, 2), to: currentMove.uci.slice(2, 4) }
@@ -610,6 +622,7 @@ export default function App() {
       moveNumber: Number(beforeFen.split(' ')[5] || '1'), playedAt: Date.now(),
       evalBeforeWhite: reliable ? engineScoreForWhite(reliable.score,before.turn()) : null,
       bestMove: reliable?.pv?.[0] || '', depth: reliable?.depth,
+      nodes: reliable?.nodes, nps: reliable?.nps, timeMs: reliable?.time, tbhits: reliable?.tbhits,
     }
   }
 
@@ -1765,12 +1778,12 @@ export default function App() {
         <section className="cga-board-column">
           <div className="cga-board-heading">
             <div>
-              <div className="cga-eyebrow">ANALYSIS BOARD</div>
+              <div className="cga-eyebrow">MATCH BOARD · ACTUAL PLAYED POSITION</div>
               <h1>{isLichessLive ? 'Live match viewer' : analysis ? 'Game review' : 'Study position'}</h1>
             </div>
             <div className="cga-board-heading-actions">
               <button className="cga-icon-button" type="button" onClick={() => setOrientation((value) => value === 'white' ? 'black' : 'white')} title="Flip board" aria-label="Flip board">⇅</button>
-              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle engine arrows" aria-label="Toggle engine arrows">↗</button>
+              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle engine arrow on the right-side variation board" aria-label="Toggle engine variation arrow">↗</button>
             </div>
           </div>
 
@@ -1800,7 +1813,7 @@ export default function App() {
               <>
                 <span>ENGINE BEST</span>
                 <strong>{bestMoveSan || (analysing ? 'Calculating…' : ready ? '—' : 'Starting…')}</strong>
-                <small>Top local Stockfish line</small>
+                <small>Engine suggestion · preview on the right; not a played move</small>
               </>
             )}
           </div>
@@ -1826,7 +1839,7 @@ export default function App() {
                 squareMarkers={boardMarker}
                 size={boardSize}
                 orientation={orientation}
-                arrows={isLichessLive ? [] : arrows}
+                arrows={[]}
                 lastMove={lastMove}
                 onMove={onPieceMove}
                 interactive={!busy && !lichessLiveGame?.ongoing}
@@ -1873,6 +1886,17 @@ export default function App() {
             <button type="button" onClick={downloadPositionJson}>Export JSON</button>
           </div>
 
+          <ArenaTelemetryPanel
+            analysis={analysis}
+            selectedMoveIndex={reviewIdx}
+            liveMoveReviews={liveMoveReviews}
+            currentEval={!analysis && linesFen === fen ? liveWhiteEval : null}
+            currentLine={!analysis && linesFen === fen ? (lines.find((line) => line.multipv === 1) || lines[0]) : undefined}
+            cursorIndex={cursor}
+            onSelectMove={goToMove}
+            onSelectLivePosition={setCursor}
+          />
+
           {analysis && (
             <section className="cga-report-panel">
               <div className="cga-report-header">
@@ -1916,12 +1940,6 @@ export default function App() {
                   <small>Average CPL: {analysis.averageCentipawnLoss.black}</small>
                 </div>
               </div>
-
-              <AnalysisCharts
-                analysis={analysis}
-                selectedMoveIndex={reviewIdx}
-                onSelectMove={goToMove}
-              />
 
               <div className="cga-report-section-label">MOVE QUALITY BREAKDOWN</div>
               <div className="cga-classification-summary">
@@ -2016,7 +2034,7 @@ export default function App() {
               <span>GAME SEARCH</span>
               <span className="cga-panel-kicker">PUBLIC GAMES</span>
             </div>
-            <details className="cga-game-search-dropdown">
+            <details open className="cga-game-search-dropdown">
               <summary>
                 <strong>Search player / game ID</strong>
                 <small>{gameProvider === 'chesscom' ? 'Chess.com username' : 'Lichess username or 8-character ID'}</small>
@@ -2264,6 +2282,7 @@ export default function App() {
               orientation={orientation}
               theme={settings.boardTheme}
               pieceSet={settings.pieceSet}
+              showArrow={showArrows}
             />
             <details className="cga-engine-compare-details">
               <summary><strong>ENGINE BUILD COMPARISON</strong><small>Stockfish 19 Lite vs Full · same position</small></summary>
@@ -2298,6 +2317,8 @@ export default function App() {
             )}
             <button className="cga-text-button" type="button" onClick={() => setSettingsOpen(true)}>Engine settings →</button>
           </section>
+
+          <EventDeskPanel match={eventDeskMatch} />
 
           <section className="cga-panel cga-ai-panel">
             <div className="cga-panel-heading">

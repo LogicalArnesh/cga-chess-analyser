@@ -444,6 +444,36 @@ export default function App() {
     if (analysis || !liveMove || liveMove.fenAfter !== fen || !liveMove.classification) return null
     return { ...liveMove, bestSan: liveMove.bestMove ? uciToSan(liveMove.fenBefore, liveMove.bestMove) : '' }
   }, [analysis, liveMove, fen])
+
+  // Resolve Stockfish's top move against the exact FEN shown on the main board.
+  // During a completed-game review, use the next position's stored best move;
+  // otherwise use the live engine line only when it belongs to this exact FEN.
+  // Never expose engine recommendations while viewing an ongoing competitive game.
+  const engineBestMove = useMemo(() => {
+    if (isLichessLive) return null
+    const nextReviewedMove = analysis?.moves[reviewIdx + 1]
+    const archivedBest = nextReviewedMove?.fenBefore === fen ? nextReviewedMove.bestMove || '' : ''
+    const liveBest = linesFen === fen
+      ? (lines.find((line) => line.multipv === 1) || lines[0])?.pv?.[0] || ''
+      : ''
+    const candidate = archivedBest || liveBest
+    const match = candidate.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/i)
+    if (!match) return null
+    try {
+      const position = new Chess(fen)
+      const move = position.move({
+        from: match[1].toLowerCase() as Square,
+        to: match[2].toLowerCase() as Square,
+        promotion: (match[3]?.toLowerCase() || 'q') as 'q' | 'r' | 'b' | 'n',
+      })
+      return move ? { from: move.from, to: move.to, san: move.san, uci: candidate } : null
+    } catch {
+      return null
+    }
+  }, [analysis, reviewIdx, fen, linesFen, lines, isLichessLive])
+  const bestMoveArrows = showArrows && engineBestMove
+    ? [{ from: engineBestMove.from, to: engineBestMove.to, color: '#a9e56f' }]
+    : []
   const boardMarker = useMemo(() => {
     if (currentMove) {
       const tone = currentMove.classification === 'blunder' || currentMove.classification === 'missed' ? 'danger' as const
@@ -1759,7 +1789,7 @@ export default function App() {
             </div>
             <div className="cga-board-heading-actions">
               <button className="cga-icon-button" type="button" onClick={() => setOrientation((value) => value === 'white' ? 'black' : 'white')} title="Flip board" aria-label="Flip board">⇅</button>
-              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle engine arrow on the right-side variation board" aria-label="Toggle engine variation arrow">↗</button>
+              <button className={'cga-icon-button ' + (showArrows ? 'is-active' : '')} type="button" onClick={() => setShowArrows((value) => !value)} title="Toggle the Stockfish best-move arrow on both boards" aria-label="Toggle best-move arrows">↗</button>
             </div>
           </div>
 
@@ -1787,9 +1817,9 @@ export default function App() {
               </>
             ) : (
               <>
-                <span>ACTUAL GAME POSITION</span>
-                <strong>{chess.turn() === 'w' ? 'White to move' : 'Black to move'}</strong>
-                <small>Only played moves appear on this board · engine line is separate on the right</small>
+                <span>{engineBestMove ? 'STOCKFISH BEST MOVE' : 'ENGINE RECOMMENDATION'}</span>
+                <strong>{engineBestMove ? engineBestMove.san + ' · ' + engineBestMove.from + ' → ' + engineBestMove.to : analysing ? 'Calculating…' : ready ? 'No legal top move reported' : 'Starting Stockfish…'}</strong>
+                <small>{engineBestMove ? 'Green arrow shows the best legal move from this exact position · it is a suggestion, not a played move' : 'Only actual played moves change the game board; the engine variation remains separate'}</small>
               </>
             )}
           </div>
@@ -1815,7 +1845,7 @@ export default function App() {
                 squareMarkers={boardMarker}
                 size={boardSize}
                 orientation={orientation}
-                arrows={[]}
+                arrows={bestMoveArrows}
                 lastMove={lastMove}
                 onMove={onPieceMove}
                 interactive={!busy && !lichessLiveGame?.ongoing}
